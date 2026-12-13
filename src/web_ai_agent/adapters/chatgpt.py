@@ -7,6 +7,7 @@ chatgpt.com (date in SPEC §6.2). They live in this one table; a mismatch fails 
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -40,6 +41,7 @@ SELECTORS = {
     "model_list": '[role="menu"] [data-model-picker-view-toggle]',
     "model_item": '[role="menu"] [data-model-picker-list] > '
     '[role="menuitemradio"]:nth-of-type({k})',
+    "sidebar_expand": 'button[data-initial-home-action="app-shell-sidebar:expand"]',
     "chat_menu": 'header button[data-chat-title-menu="true"]',
     "chat_menu_item": '[role="menu"] > [role="menuitem"]:nth-of-type({k})',
     "delete_dialog": 'div[role="dialog"][data-state="open"] form',
@@ -290,10 +292,16 @@ class ChatGpt:
     def enter_project(self, tab: int, project: str, say: str) -> None:
         """Start the chat inside a ChatGPT project (SPEC §6.5)."""
         quoted = project.replace("\\", "\\\\").replace('"', '\\"')
+        button = f'button[aria-label="New chat in {quoted}"]'
         try:
-            self.bridge.cmd(
-                "click", tab=tab, selector=f'button[aria-label="New chat in {quoted}"]', say=say
-            )
+            self.bridge.cmd("outline", tab=tab, selector=button, depth=0, say=say)
+        except ChatError:
+            # The project buttons exist only while the sidebar is expanded.
+            with contextlib.suppress(ChatError):
+                self.bridge.cmd("click", tab=tab, selector=SELECTORS["sidebar_expand"], say=say)
+            self.sleep(1.5)
+        try:
+            self.bridge.cmd("click", tab=tab, selector=button, say=say)
         except ChatError as e:
             raise ChatError(f"project {project} not found") from e
         if not self._url_becomes(tab, lambda u: "/g/g-p-" in u):

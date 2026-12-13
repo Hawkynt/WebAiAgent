@@ -294,6 +294,7 @@ class ChatPage(Script):
         self.menu_open = False
         self.dialog_open = False
         self.projects = projects
+        self.collapsed = False
 
     def cmd(self, name: str, **args: Any) -> dict[str, Any]:
         self.calls.append((name, args))
@@ -326,9 +327,15 @@ class ChatPage(Script):
             return {"ok": True}
         if name == "wait" and sel == SELECTORS["delete_dialog"] and not self.dialog_open:
             raise ChatError("timeout")
-        if name == "click" and sel.startswith('button[aria-label="New chat in '):
+        if name == "click" and sel == SELECTORS["sidebar_expand"]:
+            self.collapsed = False
+            return {"ok": True}
+        if sel.startswith('button[aria-label="New chat in '):
             label = sel.split('"')[1].removeprefix("New chat in ")
-            if label not in self.projects:
+            if self.collapsed or label not in self.projects:
+                raise ChatError(f"not found: {sel}")
+            if name == "outline":
+                return {"value": {"tag": "button"}}
                 raise ChatError(f"not found: {sel}")
             self.url = "https://chatgpt.com/g/g-p-683576b85d30-ai-experiments/project"
         return {"ok": True}
@@ -387,4 +394,16 @@ def test_quotes_in_a_project_name_cannot_break_the_selector() -> None:
     with pytest.raises(ChatError):
         ChatGpt(chat, sleep=lambda s: None).enter_project(9, 'Say "hi"', "s")
     clicked = [a["selector"] for n, a in chat.calls if n == "click"]
-    assert clicked == ['button[aria-label="New chat in Say \\"hi\\""]']
+    assert clicked[-1] == 'button[aria-label="New chat in Say \\"hi\\""]'
+
+
+def test_a_collapsed_sidebar_is_expanded_to_reach_the_project_S6_5() -> None:
+    chat = ChatPage()
+    chat.collapsed = True
+    ChatGpt(chat, sleep=lambda s: None).enter_project(9, "AI Experiments", "s")
+    clicked = [a["selector"] for n, a in chat.calls if n == "click"]
+    assert clicked == [
+        SELECTORS["sidebar_expand"],
+        'button[aria-label="New chat in AI Experiments"]',
+    ]
+    assert "/g/g-p-" in chat.url

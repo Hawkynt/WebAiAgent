@@ -259,8 +259,9 @@ Text that did not arrive fails with "could not enter the text into the composer"
 
 Seen on chatgpt.com 2026-12-13.
 
-- Every project in the sidebar has a button `button[aria-label="New chat in <project>"]`, present in
-  the page even while the sidebar is collapsed. Clicking it opens `/g/g-p-<id>-<slug>/project`, whose
+- Every project in the sidebar has a button `button[aria-label="New chat in <project>"]`, in the page
+  only while the sidebar is expanded; a new tab may open with it collapsed, so a missing button is
+  looked for again after `button[data-initial-home-action="app-shell-sidebar:expand"]` was clicked. Clicking it opens `/g/g-p-<id>-<slug>/project`, whose
   composer is labelled `New chat in <project>`; its chats live under `/g/g-p-…/c/<id>`.
 - A conversation's menu opens from `header button[data-chat-title-menu="true"]` with `Enter` (a plain
   click does not open the Radix menu). Its `[role="menuitem"]` children carry no names: they are read
