@@ -1,0 +1,83 @@
+"""What the application needs from the outside world. Adapters implement these; tests fake them."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Protocol
+
+from .domain.review import PullRequestFacts
+from .domain.supervision import Observation
+from .domain.task import Task
+
+
+class BridgeUnreachable(Exception):
+    """The bridge does not answer, or the browser is not connected (SPEC §6.1)."""
+
+
+class TabMissing(Exception):
+    """The session's tab no longer exists."""
+
+
+class ChatError(Exception):
+    """The chat page did not do what was expected (a selector missed, a control never appeared)."""
+
+
+class Chat(Protocol):
+    """One provider in one browser (SPEC §6)."""
+
+    def open(self, url: str | None, say: str) -> int:
+        """Open a new chat (or the given URL) in a new tab; wait for its composer; the tab id."""
+
+    def attach_connector(self, tab: int, say: str) -> None:
+        """Attach the GitHub connector to the message being written."""
+
+    def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
+        """Write the text into the composer and send it."""
+
+    def observe(self, tab: int, say: str) -> Observation:
+        """How the session looks now; never raises for tab-missing or unreachable."""
+
+    def retry(self, tab: int, say: str) -> bool:
+        """Use the provider's retry control; False when there is none."""
+
+    def reload(self, tab: int, say: str) -> None: ...
+
+    def reopen(self, url: str, say: str) -> int:
+        """Open an existing session's URL in a new tab; the tab id."""
+
+    def close(self, tab: int, say: str) -> None: ...
+
+
+class GitHub(Protocol):
+    def issue(self, repo: str, number: int) -> tuple[str, str]:
+        """Title and body."""
+
+    def default_branch(self, repo: str) -> str: ...
+
+    def can_push(self, repo: str) -> bool: ...
+
+    def ensure_fork(self, repo: str) -> str:
+        """The owner's fork of the repository, created when missing."""
+
+    def file_issue(self, repo: str, title: str, body: str) -> int: ...
+
+    def pull_request(self, url: str) -> PullRequestFacts: ...
+
+    def mark_ready(self, url: str) -> None: ...
+
+    def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
+        """Open issues, oldest first, without those an open pull request already references."""
+
+
+class Store(Protocol):
+    def save(self, task: Task) -> None: ...
+
+    def load(self, task_id: str) -> Task: ...
+
+    def all(self) -> Iterable[Task]: ...
+
+
+class Clock(Protocol):
+    def now(self) -> float: ...
+
+    def sleep(self, seconds: float) -> None: ...

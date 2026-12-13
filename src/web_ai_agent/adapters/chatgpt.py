@@ -1,0 +1,200 @@
+"""ChatGPT through the aishell bridge (SPEC §6.2, §6.3).
+
+The page is not a published interface: every selector here is a hypothesis checked against
+chatgpt.com (date in SPEC §6.2). They live in this one table; a mismatch fails loudly.
+`eval` is never used: chatgpt.com forbids it by its content security policy.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Iterator
+from typing import Any, Protocol
+
+from ..domain.supervision import Look, Observation
+from ..ports import BridgeUnreachable, ChatError, TabMissing
+
+NEW_CHAT_URL = "https://chatgpt.com/"
+
+SELECTORS = {
+    "form": "form[data-chatgpt-composer]",
+    "composer": "div.ProseMirror[data-composer-markdown], #prompt-textarea",
+    "add_menu": 'button[data-composer-navigation-target="add-context"]',
+    "github_item": '[data-mention-section-id="plugins"] '
+    'button[data-plugin-impression-id^="connector_76869538009648d5b282a4bb21c3d1"]',
+    "github_attached": 'div.ProseMirror [data-prompt-link-label="$github"]',
+    "send": 'button[data-testid="send-button"], button[aria-label="Send"], '
+    "button#composer-submit-button",
+    "stop": 'button[data-testid="stop-button"], button[aria-label="Stop streaming"], '
+    'button[aria-label="Stop"]',
+    "last_turn": "[data-virtualized-turn]:last-child",
+    "last_answer": "[data-virtualized-turn]:last-child [data-final-response]",
+    "retry": 'button[data-testid="regenerate-thread-error-button"], button[aria-label="Retry"]',
+    "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
+}
+
+COMPOSER_MARKS = ("data-composer-markdown=",)
+RETRY_MARKS = ("data-testid=regenerate-thread-error-button", "aria-label=Retry")
+
+_ERROR_TEXT = re.compile(
+    r"something went wrong|network error|error in (the )?message stream|an error occurred"
+    r"|something seems to have gone wrong|etwas ist schiefgelaufen|netzwerkfehler",
+    re.IGNORECASE,
+)
+_LIMIT_TEXT = re.compile(
+    r"you'?ve (hit|reached) (the|your)[^.\n]*limit|usage (cap|limit)|too many requests"
+    r"|limit erreicht",
+    re.IGNORECASE,
+)
+
+
+class CommandRunner(Protocol):
+    def cmd(self, name: str, **args: Any) -> dict[str, Any]: ...
+
+
+def nodes(tree: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    """Every node of an `outline` tree, depth first."""
+    if not tree:
+        return
+    yield tree
+    for kid in tree.get("kids", ()):
+        yield from nodes(kid)
+
+
+def has_mark(tree: dict[str, Any] | None, marks: tuple[str, ...]) -> bool:
+    return any(a in marks for n in nodes(tree) for a in n.get("attrs", ()))
+
+
+def answer_id(turn: dict[str, Any] | None) -> str:
+    """The newest final answer's id: its first message id, else its turn key, else ''."""
+    turn_key = ""
+    for n in nodes(turn):
+        attrs = dict(a.split("=", 1) for a in n.get("attrs", ()) if "=" in a)
+        turn_key = turn_key or attrs.get("data-turn-key", "")
+        if "data-final-response" in attrs:
+            ids = attrs.get("data-chatgpt-search-message-ids", "").split()
+            return ids[0] if ids else turn_key or "answer"
+    return ""
+
+
+class ChatGpt:
+    """The `Chat` port for chatgpt.com."""
+
+    def __init__(self, bridge: CommandRunner, new_chat_url: str = NEW_CHAT_URL) -> None:
+        self.bridge = bridge
+        self.new_chat_url = new_chat_url
+
+    # -- helpers ------------------------------------------------------------------------------
+
+    def _outline(self, tab: int, key: str, say: str, depth: int = 24) -> dict[str, Any] | None:
+        try:
+            r = self.bridge.cmd(
+                "outline", tab=tab, selector=SELECTORS[key], depth=depth, limit=600, say=say
+            )
+        except ChatError as e:
+            if str(e).startswith("not found"):
+                return None
+            raise
+        value: dict[str, Any] = r.get("value") or {}
+        return value
+
+    def _text(self, tab: int, selector: str, say: str) -> str:
+        try:
+            return str(
+                self.bridge.cmd("text", tab=tab, selector=selector, say=say).get("value", "")
+            )
+        except ChatError:
+            return ""
+
+    def _url(self, tab: int) -> str:
+        tabs = self.bridge.cmd("tabs", say="").get("tabs", [])
+        return next((str(t.get("url", "")) for t in tabs if t.get("id") == tab), "")
+
+    def _wait(self, tab: int, key: str, ms: int, say: str) -> None:
+        self.bridge.cmd("wait", tab=tab, selector=SELECTORS[key], timeout=ms, say=say)
+
+    # -- the port -----------------------------------------------------------------------------
+
+    def open(self, url: str | None, say: str) -> int:
+        tab = int(self.bridge.cmd("open", url=url or self.new_chat_url, say=say)["tab"])
+        try:
+            self._wait(tab, "composer", 30000, say)
+        except ChatError as e:
+            raise ChatError(f"composer not found: {e}") from e
+        return tab
+
+    def attach_connector(self, tab: int, say: str) -> None:
+        if self._outline(tab, "github_attached", say, depth=1) is not None:
+            return
+        self.bridge.cmd("click", tab=tab, selector=SELECTORS["add_menu"], say=say)
+        try:
+            self._wait(tab, "github_item", 5000, say)
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["github_item"], say=say)
+            self._wait(tab, "github_attached", 5000, say)
+        except ChatError as e:
+            self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+            raise ChatError(
+                "GitHub connector not found: is the GitHub app connected in ChatGPT?"
+            ) from e
+
+    def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
+        if self._outline(tab, "stop", say, depth=1) is not None:
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["stop"], say=say)
+            time.sleep(2)
+        self.bridge.cmd(
+            "type", tab=tab, selector=SELECTORS["composer"], value=text, clear=clear, say=say
+        )
+        try:
+            self._wait(tab, "send", 10000, say)
+        except ChatError as e:
+            raise ChatError("the send button never became ready") from e
+        self.bridge.cmd("click", tab=tab, selector=SELECTORS["send"], say=say)
+
+    def observe(self, tab: int, say: str) -> Observation:
+        try:
+            return self._observe(tab, say)
+        except TabMissing as e:
+            return Observation(Look.TAB_MISSING, detail=str(e))
+        except BridgeUnreachable as e:
+            return Observation(Look.UNREACHABLE, detail=str(e))
+
+    def _observe(self, tab: int, say: str) -> Observation:
+        url = self._url(tab)
+        form = self._outline(tab, "form", say)
+        if form is None or not has_mark(form, COMPOSER_MARKS):
+            if self._outline(tab, "signed_out", say, depth=1) is not None:
+                return Observation(Look.LOGGED_OUT, url=url)
+            return Observation(Look.LOADING, url=url, detail="composer not found")
+        turn = self._outline(tab, "last_turn", say, depth=14)
+        if turn is None and "/c/" in url:
+            # A conversation shows its composer well before its turns (~35 s on 2026-12-13).
+            return Observation(Look.LOADING, url=url, detail="conversation not rendered yet")
+        aid = answer_id(turn)
+        can_retry = has_mark(turn, RETRY_MARKS)
+        if self._outline(tab, "stop", say, depth=1) is not None:
+            return Observation(Look.GENERATING, answer_id=aid, url=url)
+        answer = self._text(tab, SELECTORS["last_answer"], say) if aid else ""
+        if not aid and turn is not None:
+            tail = self._text(tab, SELECTORS["last_turn"], say)[-600:]
+            if _LIMIT_TEXT.search(tail):
+                return Observation(Look.RATE_LIMITED, url=url, detail=tail.strip()[-200:])
+            if can_retry or _ERROR_TEXT.search(tail):
+                return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
+        return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+
+    def retry(self, tab: int, say: str) -> bool:
+        try:
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["retry"], timeout=2000, say=say)
+        except ChatError:
+            return False
+        return True
+
+    def reload(self, tab: int, say: str) -> None:
+        self.bridge.cmd("reload", tab=tab, say=say)
+
+    def reopen(self, url: str, say: str) -> int:
+        return self.open(url, say)
+
+    def close(self, tab: int, say: str) -> None:
+        self.bridge.cmd("close", tab=tab, say=say)

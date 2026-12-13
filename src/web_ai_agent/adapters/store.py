@@ -1,0 +1,72 @@
+"""Tasks as JSON files (SPEC §3.6), written atomically."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+from ..domain.task import Task
+
+
+def state_dir() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "webaiagent"
+
+
+class FileStore:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = (root or state_dir()) / "tasks"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def save(self, task: Task) -> None:
+        path = self.root / f"{task.id}.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(task.to_dict(), indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def load(self, task_id: str) -> Task:
+        path = self.root / f"{task_id}.json"
+        if not path.exists():
+            raise KeyError(f"no task {task_id}")
+        return Task.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+    def all(self) -> Iterator[Task]:
+        tasks = []
+        for path in self.root.glob("t*.json"):
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                tasks.append(Task.from_dict(json.loads(path.read_text(encoding="utf-8"))))
+        yield from sorted(tasks, key=lambda t: t.created_at)
+
+
+class Lock:
+    """One supervisor per state directory: a file holding the owner's pid."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "supervisor.lock"
+
+    def holder(self) -> int | None:
+        try:
+            pid = int(self.path.read_text())
+        except (OSError, ValueError):
+            return None
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except OSError:
+            pass
+        return pid
+
+    def acquire(self) -> bool:
+        if self.holder() not in (None, os.getpid()):
+            return False
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(str(os.getpid()))
+        return True
+
+    def release(self) -> None:
+        if self.holder() == os.getpid():
+            self.path.unlink(missing_ok=True)

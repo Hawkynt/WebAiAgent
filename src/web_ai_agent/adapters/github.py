@@ -1,0 +1,157 @@
+"""GitHub through the `gh` CLI (SPEC §3, §7). `gh` must be logged in as the owner."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from ..domain.review import Check, Commit, PullRequestFacts
+
+Runner = Callable[[Sequence[str]], str]
+
+_PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+_ISSUE_URL = re.compile(r"/issues/(\d+)\s*$")
+_REF = re.compile(r"(?<![\w/])#(\d+)\b")
+
+_FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+
+
+def run_gh(args: Sequence[str]) -> str:
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"gh {' '.join(args[:3])}: {done.stderr.strip() or done.stdout.strip()}")
+    return done.stdout
+
+
+def check_state(item: dict[str, Any]) -> str:
+    """One entry of `statusCheckRollup` as pass, fail, pending or skipped."""
+    if item.get("__typename") == "StatusContext":
+        state = str(item.get("state", "")).upper()
+        if state == "SUCCESS":
+            return "pass"
+        return "fail" if state in _FAILED else "pending"
+    if str(item.get("status", "")).upper() != "COMPLETED":
+        return "pending"
+    conclusion = str(item.get("conclusion", "")).upper()
+    if conclusion in _FAILED:
+        return "fail"
+    return "skipped" if conclusion in ("SKIPPED", "NEUTRAL") else "pass"
+
+
+def facts_from(url: str, view: dict[str, Any], commits: list[dict[str, Any]]) -> PullRequestFacts:
+    m = _PR_URL.search(url)
+    repo = m.group(1) if m else ""
+    head = (view.get("headRepository") or {}).get("nameWithOwner") or ""
+    if not head:
+        owner = (view.get("headRepositoryOwner") or {}).get("login", "")
+        head = f"{owner}/{(view.get('headRepository') or {}).get('name', '')}"
+    return PullRequestFacts(
+        url=url,
+        repo=repo,
+        state=str(view.get("state", "")),
+        is_draft=bool(view.get("isDraft")),
+        base=str(view.get("baseRefName", "")),
+        head_repo=head,
+        head_branch=str(view.get("headRefName", "")),
+        title=str(view.get("title", "")),
+        body=str(view.get("body", "") or ""),
+        commits=tuple(
+            Commit(
+                sha=str(c["sha"]),
+                subject=str(c["commit"]["message"]).split("\n", 1)[0],
+                message=str(c["commit"]["message"]),
+                signed=bool(c["commit"].get("verification", {}).get("verified")),
+            )
+            for c in commits
+        ),
+        files=tuple(str(f["path"]) for f in view.get("files", [])),
+        checks=tuple(
+            Check(str(i.get("name") or i.get("context") or "?"), check_state(i))
+            for i in view.get("statusCheckRollup", []) or []
+        ),
+    )
+
+
+def referenced_issues(pulls: list[dict[str, Any]]) -> set[int]:
+    """Issue numbers that open pull requests close or mention."""
+    found: set[int] = set()
+    for p in pulls:
+        found.update(int(r["number"]) for r in p.get("closingIssuesReferences", []) or [])
+        found.update(int(n) for n in _REF.findall(str(p.get("body", "") or "")))
+    return found
+
+
+class GhCli:
+    """The `GitHub` port."""
+
+    def __init__(self, run: Runner = run_gh) -> None:
+        self.run = run
+
+    def _json(self, *args: str) -> Any:
+        return json.loads(self.run(args) or "null")
+
+    def issue(self, repo: str, number: int) -> tuple[str, str]:
+        data = self._json("issue", "view", str(number), "-R", repo, "--json", "title,body")
+        return str(data["title"]), str(data.get("body") or "")
+
+    def default_branch(self, repo: str) -> str:
+        return str(self._json("api", f"repos/{repo}")["default_branch"])
+
+    def can_push(self, repo: str) -> bool:
+        return bool(self._json("api", f"repos/{repo}").get("permissions", {}).get("push"))
+
+    def ensure_fork(self, repo: str) -> str:
+        login = str(self._json("api", "user")["login"])
+        name = repo.split("/", 1)[1]
+        for fork in self._json("api", f"repos/{repo}/forks", "--paginate") or []:
+            if fork.get("owner", {}).get("login") == login:
+                return str(fork["full_name"])
+        self.run(["repo", "fork", repo, "--clone=false"])
+        return f"{login}/{name}"
+
+    def file_issue(self, repo: str, title: str, body: str) -> int:
+        out = self.run(["issue", "create", "-R", repo, "--title", title, "--body", body]).strip()
+        m = _ISSUE_URL.search(out)
+        if not m:
+            raise RuntimeError(f"gh issue create gave no issue URL: {out!r}")
+        return int(m.group(1))
+
+    def pull_request(self, url: str) -> PullRequestFacts:
+        fields = (
+            "state,isDraft,baseRefName,headRefName,headRepository,headRepositoryOwner,"
+            "title,body,files,statusCheckRollup,number"
+        )
+        view = self._json("pr", "view", url, "--json", fields)
+        m = _PR_URL.search(url)
+        if not m:
+            raise RuntimeError(f"not a pull request URL: {url}")
+        commits = self._json("api", f"repos/{m.group(1)}/pulls/{m.group(2)}/commits")
+        return facts_from(url, view, commits)
+
+    def mark_ready(self, url: str) -> None:
+        self.run(["pr", "ready", url])
+
+    def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
+        args = ["issue", "list", "-R", repo, "--state", "open", "--limit", "200"]
+        args += ["--json", "number,title"]
+        if label:
+            args += ["--label", label]
+        issues = self._json(*args)
+        pulls = self._json(
+            "pr",
+            "list",
+            "-R",
+            repo,
+            "--state",
+            "open",
+            "--limit",
+            "200",
+            "--json",
+            "number,body,closingIssuesReferences",
+        )
+        taken = referenced_issues(pulls)
+        free = sorted((int(i["number"]), str(i["title"])) for i in issues)
+        return [i for i in free if i[0] not in taken][:limit]

@@ -1,0 +1,113 @@
+"""SPEC §3, §7 — reading GitHub through gh; shapes recorded from gh 2.x output."""
+
+import json
+from collections.abc import Sequence
+
+from web_ai_agent.adapters.github import GhCli, check_state, facts_from, referenced_issues
+
+URL = "https://github.com/octo/widgets/pull/3"
+VIEW = {
+    "state": "OPEN",
+    "isDraft": True,
+    "baseRefName": "main",
+    "headRefName": "feature/12-sort",
+    "headRepository": {"id": "R_1", "name": "widgets", "nameWithOwner": "octo/widgets"},
+    "headRepositoryOwner": {"login": "octo"},
+    "title": "+ sort",
+    "body": "Closes #12",
+    "files": [{"path": "src/w.py"}, {"path": "tests/test_w.py"}],
+    "statusCheckRollup": [
+        {"__typename": "CheckRun", "name": "smoke", "status": "COMPLETED", "conclusion": "SKIPPED"},
+        {"__typename": "CheckRun", "name": "CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE"},
+        {"__typename": "CheckRun", "name": "e2e", "status": "IN_PROGRESS", "conclusion": ""},
+        {"__typename": "StatusContext", "context": "train/full", "state": "PENDING"},
+    ],
+}
+COMMITS = [
+    {
+        "sha": "abc1234ffff",
+        "commit": {"message": "+ sort\n\nbody", "verification": {"verified": False}},
+    },
+]
+
+
+def test_facts_are_read_from_gh_json() -> None:
+    f = facts_from(URL, VIEW, COMMITS)
+    assert f.repo == "octo/widgets"
+    assert f.head_repo == "octo/widgets"
+    assert f.commits[0].subject == "+ sort"
+    assert not f.commits[0].signed
+    assert f.files == ("src/w.py", "tests/test_w.py")
+    assert [(c.name, c.state) for c in f.checks] == [
+        ("smoke", "skipped"),
+        ("CI", "pass"),
+        ("lint", "fail"),
+        ("e2e", "pending"),
+        ("train/full", "pending"),
+    ]
+
+
+def test_status_contexts_map_success_failure_and_pending() -> None:
+    assert check_state({"__typename": "StatusContext", "state": "SUCCESS"}) == "pass"
+    assert check_state({"__typename": "StatusContext", "state": "ERROR"}) == "fail"
+    assert check_state({"__typename": "StatusContext", "state": "EXPECTED"}) == "pending"
+
+
+def test_issues_referenced_by_open_pull_requests_are_found() -> None:
+    pulls = [
+        {"body": "Closes #4, see also #9", "closingIssuesReferences": [{"number": 4}]},
+        {"body": "owner/other#77 is unrelated", "closingIssuesReferences": []},
+    ]
+    assert referenced_issues(pulls) == {4, 9}
+
+
+class Gh:
+    def __init__(self, answers: dict[str, object]) -> None:
+        self.answers = answers
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: Sequence[str]) -> str:
+        self.calls.append(list(args))
+        for prefix, answer in self.answers.items():
+            if " ".join(args).startswith(prefix):
+                return answer if isinstance(answer, str) else json.dumps(answer)
+        raise AssertionError(f"unexpected gh {args}")
+
+
+def test_open_issues_are_oldest_first_without_those_already_in_a_pull_request() -> None:
+    gh = Gh(
+        {
+            "issue list": [
+                {"number": 9, "title": "c"},
+                {"number": 2, "title": "a"},
+                {"number": 5, "title": "b"},
+            ],
+            "pr list": [{"body": "Closes #5", "closingIssuesReferences": []}],
+        }
+    )
+    assert GhCli(gh).open_issues("octo/widgets", None, 10) == [(2, "a"), (9, "c")]
+
+
+def test_an_existing_fork_is_reused() -> None:
+    gh = Gh(
+        {
+            "api user": {"login": "me"},
+            "api repos/octo/widgets/forks": [
+                {"owner": {"login": "me"}, "full_name": "me/widgets-1"}
+            ],
+        }
+    )
+    assert GhCli(gh).ensure_fork("octo/widgets") == "me/widgets-1"
+    assert not any(c[:2] == ["repo", "fork"] for c in gh.calls)
+
+
+def test_a_missing_fork_is_created() -> None:
+    gh = Gh({"api user": {"login": "me"}, "api repos/octo/widgets/forks": [], "repo fork": ""})
+    assert GhCli(gh).ensure_fork("octo/widgets") == "me/widgets"
+    assert ["repo", "fork", "octo/widgets", "--clone=false"] in gh.calls
+
+
+def test_filing_an_issue_returns_its_number() -> None:
+    gh = Gh({"issue create": "https://github.com/octo/widgets/issues/41\n"})
+    assert GhCli(gh).file_issue("octo/widgets", "t", "b") == 41
