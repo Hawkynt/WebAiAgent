@@ -88,6 +88,8 @@ The work prompt is written in English and contains, in this order:
 6. **the connector's limits are permitted**: its commits cannot be signed and it cannot build or run
    tests; it commits through the connector anyway and validates through the pull request's CI after
    each push. This overrides only the signing and local-validation rules of the repository's guides.
+   Missing samples, fixtures or a reference implementation are no reason to ask either: it implements
+   what the documentation supports and tests with data it constructs.
    The pull request **stays a draft**; its body lists what could not be verified, so maintainers can
    test and finish it (the owner may still mark it ready, `--ready`);
 7. what to do when it cannot finish: ask one concrete question with options and a recommendation
@@ -201,8 +203,8 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason;
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
   without a result").
-- **S5.12a** **Given** the nudges are used up **and** the last report is `working` but names a pull
-  request, **then** that pull request is reviewed as it stands (it stays a draft, for maintainers to
+- **S5.12a** **Given** the nudges are used up **and** a `working` report of this task named a pull
+  request (that one or an earlier answer), **then** that pull request is reviewed as it stands (it stays a draft, for maintainers to
   finish) and the report's summary is kept as a note ("stopped short: …"), instead of asking the
   owner. Seen on PNGCrushCS 2026-12-13: a codec blocked by an unpublished specification, reported
   `working` again after every nudge.
@@ -255,6 +257,11 @@ page confirms it.
 5. `type` the work prompt after the connector (newlines are kept), check that the composer holds the
    text, click send;
 6. the session URL is read on the next observation (`/c/<id>`).
+
+The **answer's text** is the last turn's text after its last `ChatGPT said:`: a turn holds our
+message too (with its example report), and an answer that used tools has several
+`[data-final-response]` parts, the first of which may be a one-line preamble while the report ends
+the last (seen 2026-12-13). Only without that mark is `[data-final-response]` read.
 
 ChatGPT keeps **one draft for every new-chat composer, shared across tabs and projects** (seen
 2026-12-13): a new chat can open with text typed in another tab, or with an old prompt. So a new

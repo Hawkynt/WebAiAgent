@@ -57,6 +57,7 @@ _ERROR_TEXT = re.compile(
     r"|something seems to have gone wrong|etwas ist schiefgelaufen|netzwerkfehler",
     re.IGNORECASE,
 )
+_REPLY_MARK = "ChatGPT said:"
 _LIMIT_TEXT = re.compile(
     r"you'?ve (hit|reached) (the|your)[^.\n]*limit|usage (cap|limit)|too many requests"
     r"|limit erreicht",
@@ -287,7 +288,7 @@ class ChatGpt:
         aid = answer_id(final, turn)
         if self._outline(tab, "stop", say, depth=1) is not None:
             return Observation(Look.GENERATING, answer_id=aid, url=url)
-        answer = self._text(tab, SELECTORS["last_answer"], say) if aid else ""
+        answer = self._reply(tab, say) if aid else ""
         if not aid and turn is not None:
             can_retry = self._outline(tab, "turn_retry", say, depth=1) is not None
             tail = self._text(tab, SELECTORS["last_turn"], say)[-600:]
@@ -296,6 +297,15 @@ class ChatGpt:
             if can_retry or _ERROR_TEXT.search(tail):
                 return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
         return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+
+    def _reply(self, tab: int, say: str) -> str:
+        """The whole reply of the last turn: after the turn's last "ChatGPT said:", which leaves
+        out our own message and its example report. An answer with tool calls has several
+        [data-final-response] parts, the first maybe a preamble (chatgpt.com 2026-12-13)."""
+        turn = self._text(tab, SELECTORS["last_turn"], say)
+        if _REPLY_MARK in turn:
+            return turn.rsplit(_REPLY_MARK, 1)[1].strip()
+        return self._text(tab, SELECTORS["last_answer"], say)
 
     def retry(self, tab: int, say: str) -> bool:
         try:

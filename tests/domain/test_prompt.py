@@ -105,3 +105,9 @@ def test_the_connectors_limits_are_permitted_and_the_pull_request_stays_a_draft(
 
 def test_the_permission_comes_after_the_repository_rules_and_before_the_report() -> None:
     order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "WEBAIAGENT-REPORT")
+
+
+def test_missing_samples_or_oracles_are_not_a_reason_to_ask() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "samples, fixtures or a reference implementation" in p
+    order(p, "cannot be signed", "samples, fixtures", "question")

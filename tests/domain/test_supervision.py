@@ -206,6 +206,15 @@ def test_a_working_report_with_a_pr_is_reviewed_once_the_nudges_are_used_up_S5_1
     assert any("stopped short: blocked by the spec" in n for n in t.notes)
 
 
+def test_a_pr_named_in_an_earlier_working_report_is_reviewed_when_the_chat_stalls_S5_12a() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(working(), report(f'{{"status": "working", "pr": "{pr}"}}'), L, T0)
+    assert (d.act, t.pr) == (Act.NUDGE, pr)
+    t, d = after_answer(replace(t, nudges=L.max_nudges), "I'll check CI first.", L, T0)
+    assert d.act is Act.REVIEW
+    assert any(n.startswith("stopped short") for n in t.notes)
+
+
 def test_a_pr_report_without_a_url_nudges() -> None:
     _t, d = after_answer(working(), report("status: pr-opened"), L, T0)
     assert d.act is Act.NUDGE

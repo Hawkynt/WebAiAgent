@@ -472,3 +472,22 @@ def test_the_editor_adding_a_space_is_not_other_text() -> None:
     composer.cmd = spaced  # type: ignore[method-assign]
     ChatGpt(composer, sleep=lambda s: None).send(9, "a.b c", "s", clear=False)
     assert composer.calls[-1][1].get("selector") == SELECTORS["send"]
+
+
+def test_the_answer_is_the_whole_reply_not_its_first_part() -> None:
+    # chatgpt.com 2026-12-13: an answer with tool calls has several [data-final-response]
+    # parts; the first can be a one-line preamble while the report ends the last one.
+    turn = (
+        "You said:\nWork on it. End with WEBAIAGENT-REPORT {example} END-WEBAIAGENT-REPORT\n\n"
+        "ChatGPT said:\n\nI'll check CI first.\n\nDone.\nWEBAIAGENT-REPORT\n{real}\n"
+        "END-WEBAIAGENT-REPORT"
+    )
+    script = page(
+        extra={
+            ("text", SELECTORS["last_answer"]): {"value": "I'll check CI first."},
+            ("text", SELECTORS["last_turn"]): {"value": turn},
+        }
+    )
+    answer = ChatGpt(script).observe(9, "s").last_answer or ""
+    assert answer.endswith("{real}\nEND-WEBAIAGENT-REPORT")
+    assert "{example}" not in answer
