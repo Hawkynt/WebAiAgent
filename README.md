@@ -54,6 +54,11 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **SDD → BDD → DDD → TDD** — the work prompt asks for the specification first, scenarios, the
   domain's language and failing tests before code, and lets the repository's own `AGENTS.md`,
   `CLAUDE.md` and `CONTRIBUTING.md` override the defaults.
+- **Drafts for people to finish** — the connector cannot sign commits or run tests, and the prompt
+  says so up front: it commits anyway, checks the pull request's CI, and leaves a draft whose body
+  lists what could not be verified.
+- **Model and thinking** — `--model GPT-6.2 --thinking high` picks them in ChatGPT's own picker per
+  task.
 - **Many at once** — `--parallel N` chats side by side, the rest queued.
 - **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
   messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser

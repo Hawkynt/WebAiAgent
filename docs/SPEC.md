@@ -45,6 +45,9 @@ owner has that browser's port switched on.
   `--fork` forces `fork`. For `fork` the owner's fork is created when missing (`gh repo fork
   --clone=false`); the provider's connector must have access to it.
 - **S3.3** The base branch is the repository's default branch unless `--base` names another.
+- **S3.3a** A task may name the provider's **model** (`--model`, its name as the provider shows it,
+  e.g. `GPT-6.2`) and **thinking** effort (`--thinking`: `instant`, `medium`, `high`). Unnamed, the
+  provider's current choice stays.
 - **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
   and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
@@ -75,9 +78,14 @@ The work prompt is written in English and contains, in this order:
    commit, no prose bodies; **no trace of an AI** in branch names, commits, pull request title or body
    (no `Co-Authored-By` naming an AI, no "Generated with"); the pull request body links the issue
    (`Closes #n`) and lists what was done as prefixed lines; open the pull request as a **draft**;
-6. what to do when it cannot finish: ask one concrete question with options and a recommendation
+6. **the connector's limits are permitted**: its commits cannot be signed and it cannot build or run
+   tests; it commits through the connector anyway and validates through the pull request's CI after
+   each push. This overrides only the signing and local-validation rules of the repository's guides.
+   The pull request **stays a draft**; its body lists what could not be verified, so maintainers can
+   test and finish it (the owner may still mark it ready, `--ready`);
+7. what to do when it cannot finish: ask one concrete question with options and a recommendation
    instead of guessing; never merge, never close the issue, never push to the base branch;
-7. the report format (§4.3) and that every answer ends with one.
+8. the report format (§4.3) and that every answer ends with one.
 
 The `$github` connector is attached to the work prompt (§6.3).
 
@@ -231,8 +239,32 @@ page confirms it.
 2. wait for the composer (30 s);
 3. open the add menu, click the GitHub connector, check that `$github` is in the composer — else fail
    with "GitHub connector not found: is the GitHub app connected in ChatGPT?";
-4. `type` the work prompt after it (newlines are kept), click send;
-5. the session URL is read on the next observation (`/c/<id>`).
+4. when the task names a model or thinking effort, choose them (§6.4);
+5. `type` the work prompt after the connector (newlines are kept), check that the composer holds the
+   text, click send;
+6. the session URL is read on the next observation (`/c/<id>`).
+
+Every later message first empties the composer in a step of its own (`type` with `clear` on
+chatgpt.com empties the editor **and drops the value**, seen 2026-12-13), then types without `clear`.
+Text that did not arrive fails with "could not enter the text into the composer".
+
+### 6.4 Model and thinking (ChatGPT)
+
+Seen on chatgpt.com 2026-12-13. The picker is `button[data-composer-navigation-target="reasoning"]`;
+it opens a `[role="menu"]` with
+
+- a **thinking slider** `[data-reasoning-slider]` (`role=menuitem`), moved one step by `ArrowLeft`
+  and `ArrowRight`; the menu's `[role="status"]` names the level, `Instant, 1 of 3.`, `Medium, 2 of 3.`,
+  `High, 3 of 3.`; the picker button carries the chosen level as `data-selected-reasoning-effort`;
+- a **model list** behind `[data-model-picker-view-toggle]`: the `[role="menuitemradio"]` children
+  of `[data-model-picker-list]`, the first line of each item's text its name (`GPT-6.2`, `GPT-6`,
+  `GPT-5.6` with a second line `Leaving on December 23`), the chosen one `data-model-selected="true"`.
+  The items carry no name attribute and the bridge's click-by-text does not match them.
+
+Choosing moves the slider fully left, then right one step at a time until the status names the wanted
+level; it reads the model items by position (`:nth-of-type(k)`) and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
+"model <x> not offered". The menu is closed with `Escape`. The choice also becomes ChatGPT's
+default in that browser, as when it is picked by hand.
 
 ## 7. Review
 
@@ -261,10 +293,10 @@ The review reads the pull request through `gh` and yields findings, each **block
 
 | Command | Behaviour |
 | --- | --- |
-| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue]` | create the tasks and supervise until all are settled |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
-| `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session |
+| `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
 | `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
 | `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
