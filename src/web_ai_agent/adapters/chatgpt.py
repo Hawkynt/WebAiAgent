@@ -259,9 +259,10 @@ class ChatGpt:
 
     def _holds_only(self, tab: int, text: str, say: str) -> bool:
         """The composer holds the prompt and the connector's label, nothing else."""
-        got = " ".join(self._text(tab, SELECTORS["composer"], say).split())
-        want = " ".join(text.split())
-        return got in (want, f"GitHub {want}", f"{want} GitHub")
+        # Whitespace is left out: the editor adds and drops spaces and line breaks.
+        got = "".join(self._text(tab, SELECTORS["composer"], say).split())
+        want = "".join(text.split())
+        return got in (want, f"GitHub{want}", f"{want}GitHub")
 
     def observe(self, tab: int, say: str) -> Observation:
         try:

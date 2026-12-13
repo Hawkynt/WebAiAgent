@@ -457,3 +457,18 @@ def test_a_draft_that_keeps_coming_back_fails_loudly_and_nothing_is_sent() -> No
     with pytest.raises(ChatError, match="holds other text"):
         ChatGpt(composer, sleep=lambda s: None).send(9, "my prompt", "s", clear=False)
     assert ("click", {"tab": 9, "selector": SELECTORS["send"], "say": "s"}) not in composer.calls
+
+
+def test_the_editor_adding_a_space_is_not_other_text() -> None:
+    # chatgpt.com 2026-12-13: the composer read back held one space the prompt did not.
+    composer = Composer("")
+    real = composer.cmd
+
+    def spaced(name: str, **args: Any) -> dict[str, Any]:
+        if name == "text" and args.get("selector") == SELECTORS["composer"]:
+            return {"value": "GitHub " + composer.content.replace("a.b", "a. b")}
+        return real(name, **args)
+
+    composer.cmd = spaced  # type: ignore[method-assign]
+    ChatGpt(composer, sleep=lambda s: None).send(9, "a.b c", "s", clear=False)
+    assert composer.calls[-1][1].get("selector") == SELECTORS["send"]
