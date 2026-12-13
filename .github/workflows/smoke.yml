@@ -1,0 +1,67 @@
+name: Smoke
+
+# The fast tier, on every push to a working branch. It answers one question — "is what I just pushed
+# broken?" — in minutes: one OS, fast tests only, no coverage. The pull request is where the matrix
+# and the slow markers live.
+#
+# Never on main: that branch takes changes through pull requests, which already ran the full gate.
+on:
+  push:
+    branches-ignore: [main, master, merge-train]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  smoke:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: mypy
+      # A test is in the fast tier unless it opts out with a marker; opting out defers a test to the
+      # pull request, it never skips one.
+      - run: pytest -q -m "not live"
+        timeout-minutes: 10
+
+  # The README check is cheap enough for this tier.
+  readme:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Repository README
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # Keep `gui:` in step with ci.yml.
+      - uses: Hawkynt/RepositoryTemplate/repo-readme@v1
+        with:
+          gui: false
+
+  # A run the train dispatched with GITHUB_TOKEN fires no workflow_run event, so this job has to
+  # wake the train when the run is done. A workflow_dispatch is the one event GITHUB_TOKEN may start.
+  # Nothing of the tested code runs in this job. See RepositoryTemplate's CONTRIBUTING.md, "The merge
+  # train".
+  wake-train:
+    needs: [smoke, readme]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run train.yml --repo "$REPO" --ref "$BRANCH" || echo "::notice::train.yml not dispatched"

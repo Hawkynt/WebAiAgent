@@ -1,0 +1,190 @@
+# WebAiAgent
+
+[![License](https://img.shields.io/github/license/Hawkynt/WebAiAgent)](https://github.com/Hawkynt/WebAiAgent/blob/main/LICENSE)
+[![Language](https://img.shields.io/github/languages/top/Hawkynt/WebAiAgent?color=8957D5)](https://github.com/Hawkynt/WebAiAgent)
+
+[![CI](https://github.com/Hawkynt/WebAiAgent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Hawkynt/WebAiAgent/actions/workflows/ci.yml)
+![Last Commit](https://img.shields.io/github/last-commit/Hawkynt/WebAiAgent?branch=main)
+![Activity](https://img.shields.io/github/commit-activity/m/Hawkynt/WebAiAgent)
+
+[![Stars](https://img.shields.io/github/stars/Hawkynt/WebAiAgent?color=FFD700)](https://github.com/Hawkynt/WebAiAgent/stargazers)
+[![Forks](https://img.shields.io/github/forks/Hawkynt/WebAiAgent?color=008080)](https://github.com/Hawkynt/WebAiAgent/network/members)
+[![Issues](https://img.shields.io/github/issues/Hawkynt/WebAiAgent)](https://github.com/Hawkynt/WebAiAgent/issues)
+![Code Size](https://img.shields.io/github/languages/code-size/Hawkynt/WebAiAgent?color=4CAF50)
+![Repo Size](https://img.shields.io/github/repo-size/Hawkynt/WebAiAgent?color=FF9800)
+
+[![Release](https://img.shields.io/github/v/release/Hawkynt/WebAiAgent)](https://github.com/Hawkynt/WebAiAgent/releases/latest)
+[![Nightly](https://img.shields.io/github/v/release/Hawkynt/WebAiAgent?include_prereleases&sort=date&filter=nightly-*&label=nightly&color=FF9800)](https://github.com/Hawkynt/WebAiAgent/releases)
+[![Downloads](https://img.shields.io/github/downloads/Hawkynt/WebAiAgent/total)](https://github.com/Hawkynt/WebAiAgent/releases)
+
+> Turn GitHub issues into reviewed pull requests with the ChatGPT subscription you already pay for.
+> WebAiAgent opens chats in your own signed-in browser, has ChatGPT's GitHub connector do the work
+> spec-first and test-first, and keeps watch: it recovers lost tabs and failed answers, checks every
+> pull request against your house rules and sends the chat back until it passes. Several issues run
+> at once.
+
+![WebAiAgent](docs/hero.svg)
+
+## 🧭 Vision
+
+A chat subscription is a capable coding agent that only lacks hands and patience. It can read a
+repository, push a branch and open a pull request through its GitHub connector, but someone has to
+start the chat, phrase the task, notice when the answer died halfway, and check that what came out is
+actually mergeable. WebAiAgent is that someone. It drives the chat sites the way you would, in your
+browser and visible step by step, through [AiShellExtension](https://github.com/Hawkynt/AiShellExtension)'s
+bridge, so no API key, no scraping account and no extra bill are involved.
+
+The goal is that the issue tracker is the only interface: name an issue, or a whole repository's
+backlog, and get back draft pull requests that were written specification first, with behaviour as
+scenarios, in the domain's language and test first, that link their issue, carry no AI attribution,
+and whose CI is green. What the chat cannot do itself, building and running the tests, WebAiAgent
+checks through the pull request's own CI and feeds back into the same conversation.
+
+ChatGPT is the first provider. Claude and Gemini follow; where a provider's connector can only read,
+the change comes back as a patch that WebAiAgent commits, signs and pushes itself.
+
+## ✨ Features
+
+- **Your session, your browser** — works through the ChatGPT account you are signed in to; every
+  click shows in the tab's AiShell step log.
+- **Issue or text** — `owner/repo#12`, a repository's open backlog, or an issue written on the
+  command line (optionally filed on GitHub first).
+- **Same repository or fork** — pushes to the repository when you may, otherwise to your fork with
+  the pull request against upstream; the fork is created when missing.
+- **SDD → BDD → DDD → TDD** — the work prompt asks for the specification first, scenarios, the
+  domain's language and failing tests before code, and lets the repository's own `AGENTS.md`,
+  `CLAUDE.md` and `CONTRIBUTING.md` override the defaults.
+- **Many at once** — `--parallel N` chats side by side, the rest queued.
+- **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
+  messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser
+  is waited for. Tasks survive a restart: `webaiagent resume`.
+- **Pauses instead of failing** — signed out: every task of that browser waits for you; usage limit:
+  the task waits it out.
+- **Local review** — the reported pull request is checked through `gh`: right repository, base and
+  head, links its issue, prefixed commit subjects, no AI traces, a test changed, CI green. Findings go
+  back into the same chat until it passes; `--ready` then marks the draft ready.
+- **Asks instead of guessing** — a question from the chat becomes `needs-input`;
+  `webaiagent answer` sends your reply.
+- **No dependencies** — Python standard library only, like the bridge it talks to.
+
+## 📦 Installation
+
+Requires Python 3.12 or newer, [`gh`](https://cli.github.com) logged in as you, and
+[AiShellExtension](https://github.com/Hawkynt/AiShellExtension) installed in a browser that is signed
+in to ChatGPT, with its bridge running (`aishell serve`, or any MCP client that started `aishell mcp`)
+and the browser's **port** switched on. In ChatGPT, connect the **GitHub** app and give it access to
+the repositories (and forks) you want worked.
+
+```bash
+pipx install git+https://github.com/Hawkynt/WebAiAgent
+# or
+uv tool install git+https://github.com/Hawkynt/WebAiAgent
+```
+
+## 🚀 Quick start
+
+```bash
+webaiagent doctor                                  # bridge, browsers, gh
+webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi
+webaiagent issues owner/repo --label good-first-issue --limit 3 --parallel 3
+webaiagent run --repo owner/repo --text "Add a --json flag to the status command" --file-issue
+webaiagent status
+webaiagent answer t3f9a1c "Option B, keep the old flag as an alias."
+webaiagent resume
+```
+
+## 🔄 How a task runs
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> opening: a slot is free
+    opening --> prompting: chat open, GitHub attached
+    prompting --> working: work prompt sent
+    working --> working: nudge · retry · resend · reopen · reload
+    working --> reviewing: report names a pull request
+    working --> needs_input: the chat asks
+    needs_input --> working: webaiagent answer
+    working --> paused: signed out · usage limit
+    paused --> working: resume · limit over
+    reviewing --> working: blocking findings
+    reviewing --> done: review passes
+    working --> failed: recoveries used up · chat reports failure
+```
+
+The chat ends every answer with a small machine-readable report (status, pull request, question);
+that, not guesswork on the prose, decides the next step. The full behaviour is specified in
+[docs/SPEC.md](docs/SPEC.md).
+
+## 🗺️ Roadmap
+
+- [x] **F0 Foundation** — task model, report, supervision rules, prompts and review as a pure domain;
+  bridge client; ChatGPT adapter on selectors checked against chatgpt.com; `gh` adapter; supervisor
+  with parallel tasks and recovery; JSON task store; CLI; CI.
+- [ ] **F1 Live hardening** — confirm the retry, error, usage-limit and signed-out selectors on real
+  occurrences; a recorded-page fixture per look; an opt-in `live` test tier.
+- [ ] **F2 Local verification** — check the pull request's branch out into a worktree and run the
+  repository's tests locally when CI is missing or slow; feed failures back.
+- [ ] **F3 Patch delivery** — for connectors that can only read: the chat returns a patch,
+  WebAiAgent applies it, commits signed as the owner, pushes and opens the pull request.
+- [ ] **F4 Claude provider** — claude.ai with its GitHub integration, through patch delivery.
+- [ ] **F5 Gemini provider** — gemini.google.com, through patch delivery.
+- [ ] **F6 Watch mode** — keep watching repositories for issues with a label and work them.
+- [ ] **F7 GitHubIssueWorker worker** — offer a web chat as a worker of
+  [GitHubIssueWorker](https://github.com/Hawkynt/GitHubIssueWorker)'s fleet.
+
+## 🏗️ Architecture
+
+```text
+src/web_ai_agent/
+  domain/        pure: task, report, supervision rules, prompts, review — no I/O
+  ports.py       what the application needs: Chat, GitHub, Store, Clock
+  adapters/      bridge (aishell HTTP gate), chatgpt (selectors), github (gh CLI), store (JSON files)
+  application/   supervisor: the tick loop that runs many tasks
+  cli.py         the command line
+```
+
+The supervisor never blocks on a chat: each tick it observes every running session once, the domain
+decides the one next step, and the adapters carry it out.
+
+## 🔌 Dependencies
+
+None at runtime beyond the Python standard library. External programs: `gh`, and the aishell bridge
+of AiShellExtension.
+
+## ⚠️ Limitations
+
+- Chat sites are not a published interface. The selectors are checked against the live site (date in
+  the spec) and fail loudly when the site changes; expect to update them.
+- ChatGPT's GitHub connector pushes commits that are not signed; a squash merge signs the result.
+- The chat cannot build or run tests; WebAiAgent relies on the pull request's CI for that until F2.
+- New chats open in the foreground of the chosen browser.
+- One supervisor per state directory; the lock uses process ids and is meant for one machine.
+
+## 🛠️ Building
+
+```bash
+uv venv && uv pip install -e '.[dev]'
+ruff check . && ruff format --check . && mypy && pytest -q
+```
+
+## 🤝 Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and, for coding agents, [AGENTS.md](AGENTS.md). The
+specification in [docs/SPEC.md](docs/SPEC.md) comes first; every behaviour starts as a failing test.
+
+## 🆘 Getting Help
+
+Open an issue with the output of `webaiagent doctor`, `webaiagent status <task>` and, for a page
+that was not understood, the step log of its tab.
+
+## ❤️ Support
+
+If this project saves you time or money, consider supporting its development:
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-EA4AAA?logo=githubsponsors)](https://github.com/sponsors/Hawkynt)
+[![PayPal](https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal)](https://www.paypal.me/hawkynt)
+
+## 📜 License
+
+Licensed under LGPL-3.0-or-later — see [LICENSE](LICENSE).

@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "web-ai-agent"
+version = "0.1.0"
+description = "Works GitHub issues to pull requests through your own signed-in ChatGPT browser session and its GitHub connector, supervised, recovered and reviewed locally."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "LGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Hawkynt" }]
+keywords = ["chatgpt", "github", "github-issues", "pull-requests", "browser-automation", "coding-agent", "tdd", "bdd", "ddd", "spec-driven-development"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development",
+]
+# The runtime is the standard library only, like the aishell bridge it talks to.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "build>=1.2",
+]
+
+[project.scripts]
+webaiagent = "web_ai_agent.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Hawkynt/WebAiAgent"
+Issues = "https://github.com/Hawkynt/WebAiAgent/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/web_ai_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+markers = [
+  "live: drives the real bridge and a real chat site — never in CI",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["web_ai_agent"]
+
+[tool.ruff.lint.per-file-ignores]
+# The prompts are prose sent to a chat; wrapping them across string fragments makes them harder to
+# read and review.
+"src/web_ai_agent/domain/prompt.py" = ["E501"]

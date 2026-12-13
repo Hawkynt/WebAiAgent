@@ -1,0 +1,277 @@
+# WebAiAgent — specification
+
+This document is authoritative. The README summarizes it; code and tests follow it. A behaviour that
+is not written here is not promised. Requirement ids (`S3.2`) are cited in commit bodies and tests.
+
+## 1. Purpose
+
+WebAiAgent works GitHub issues to pull requests **through the owner's own, signed-in chat sessions**
+on chat sites (ChatGPT first; Claude and Gemini later). It does not use an API key or a paid API: it
+opens a chat in the owner's browser, the way the owner would, tells the chat what to do, and has the
+chat's own GitHub connector read the repository, push a branch and open the pull request. WebAiAgent
+supervises the chat, recovers from what goes wrong, checks the result against the house rules and
+sends the chat back to work until the pull request is usable.
+
+It steers the browser through [AiShellExtension](https://github.com/Hawkynt/AiShellExtension)'s
+local bridge, so every step it takes is visible in the tab's step log, and it acts only while the
+owner has that browser's port switched on.
+
+## 2. Ubiquitous language
+
+| Term | Meaning |
+| --- | --- |
+| **Task** | One unit of work: a repository, an issue, and the pull request that should come of it. |
+| **Issue** | What to do: a GitHub issue (`owner/repo#12`) or a **text issue**, a description given on the command line. |
+| **Provider** | A chat site WebAiAgent can steer: `chatgpt`. Each has a table of selectors (§6), a hypothesis about a third-party page. |
+| **Session** | The chat a task runs in: one browser tab, one conversation, its URL once the provider has assigned one. |
+| **Connector** | The provider's own GitHub integration (ChatGPT: the *GitHub* app, attached to a message as `$github`). It acts with the owner's GitHub account. |
+| **Delivery** | Where the pull request comes from: `direct` (a branch in the repository itself) or `fork` (a branch in the owner's fork, the pull request against the upstream repository). |
+| **Work prompt** | The first message of a session: the issue, the method (SDD, BDD, DDD, TDD), the house rules, the delivery and the report format (§4). |
+| **Report** | The machine-readable block the provider ends every answer with (§4.3). |
+| **Observation** | What WebAiAgent reads from a session's tab at one moment (§5.2). |
+| **Follow-up** | A later message in the same session: a nudge, a review of the pull request, or the owner's answer to a question. |
+| **Review** | WebAiAgent's own check of the pull request the provider reported (§7). Its blocking **findings** go back to the session as a follow-up. |
+| **Bridge** | `aishell`, the local process of AiShellExtension on `127.0.0.1:8765` (§6.1). |
+| **Supervisor** | The loop that runs many tasks at once, each in its own session (§5). |
+
+## 3. Tasks
+
+- **S3.1** A task is created from `owner/repo#n` (a GitHub issue) or from `owner/repo` plus a text
+  issue (`--text`, or `--text-file`). A task has a short id (`t` + 6 hex digits) that names it in every
+  command and in the state directory.
+- **S3.1a** `--browser` names the browser on the bridge; without it the one connected browser is used,
+  and with several connected the command refuses to guess.
+- **S3.2** A task's **delivery** is `direct` when the owner can push to the repository, else `fork`.
+  `--fork` forces `fork`. For `fork` the owner's fork is created when missing (`gh repo fork
+  --clone=false`); the provider's connector must have access to it.
+- **S3.3** The base branch is the repository's default branch unless `--base` names another.
+- **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
+  and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
+- **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
+  `needs-input`, `paused` and `failed` on the side. Every change of state is appended to the task's
+  history with a timestamp and a reason.
+- **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
+  (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
+  the process: `webaiagent resume` picks up every task not `done` or `failed`.
+
+## 4. The conversation
+
+### 4.1 Work prompt
+
+The work prompt is written in English and contains, in this order:
+
+1. the role and the goal: one pull request that resolves the issue;
+2. the repository, the base branch, the issue (number, or the full text of a text issue) and the
+   delivery (for `fork`: push to `<fork owner>/<name>`, open the pull request against
+   `<owner>/<name>:<base>`);
+3. the instruction to use the GitHub connector for everything on GitHub, and to read the
+   repository's own agent and contribution guides (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
+   `.github/copilot-instructions.md`) first — **they win over the defaults that follow**;
+4. the method, in order: SDD (write or update the specification first), BDD (the requirement as
+   given/when/then scenarios), DDD (the domain's own language, a pure domain model), TDD (the
+   failing test first, then the code, then refactor); reuse before writing from scratch;
+5. the default house rules: a branch `feature/<issue>-<slug>` (`feature/<slug>` for a text issue)
+   from the base branch; commit subjects starting with one of `+ - * # !` and a space, one concern a
+   commit, no prose bodies; **no trace of an AI** in branch names, commits, pull request title or body
+   (no `Co-Authored-By` naming an AI, no "Generated with"); the pull request body links the issue
+   (`Closes #n`) and lists what was done as prefixed lines; open the pull request as a **draft**;
+6. what to do when it cannot finish: ask one concrete question with options and a recommendation
+   instead of guessing; never merge, never close the issue, never push to the base branch;
+7. the report format (§4.3) and that every answer ends with one.
+
+The `$github` connector is attached to the work prompt (§6.3).
+
+### 4.2 Follow-ups
+
+- **Nudge** — sent when an answer ends without a report, or with `status: working`: continue where
+  you stopped, finish the pull request, end with the report. At most `maxNudges` (3) in a row.
+- **Review** — sent when the review (§7) has blocking findings: the findings, one a line, the
+  instruction to fix them on the same branch so the same pull request updates, and to end with the
+  report. At most `maxReviews` (4) a task.
+- **Answer** — the owner's reply to a question (`webaiagent answer <task> <text>`), sent verbatim with
+  the reminder to end with the report.
+
+### 4.3 Report
+
+Every answer ends with a fenced block holding the marker `WEBAIAGENT-REPORT`, **one JSON object on
+one line**, and the marker `END-WEBAIAGENT-REPORT`:
+
+```
+WEBAIAGENT-REPORT
+{"status": "pr-opened", "pr": "https://github.com/owner/repo/pull/7", "branch": "feature/7-x", "summary": "…"}
+END-WEBAIAGENT-REPORT
+```
+
+JSON, because the answer's text cannot be relied on to keep its line breaks: the page agent reads
+`innerText`, which flattens an element the browser has not laid out (a background or covered window),
+and ChatGPT renders code blocks as one element per line (checked 2026-12-13). The object's keys:
+
+| Key | Values |
+| --- | --- |
+| `status` | `pr-opened`, `pr-updated`, `needs-input`, `working`, `failed` |
+| `pr` | the pull request URL (for `pr-opened`, `pr-updated`) |
+| `branch` | the head branch |
+| `question` | the question for the owner (`needs-input`); may continue on indented lines |
+| `reason` | why it failed (`failed`) |
+| `summary` | one line of what was done |
+
+- **S4.1** The last report in the answer counts; the markers are found anywhere in the text, not
+  only on lines of their own (rendering chrome such as a language label or *Copy* may be glued to
+  them). Keys are case-insensitive; unknown keys are kept and ignored. A body that is not JSON is read
+  as `key: value` lines, a value continuing on lines indented by at least one space.
+- **S4.2** **Given** an answer without a report **and** exactly one pull request URL of the task's
+  repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no report.
+- **S4.3** An unknown `status` counts as no report.
+
+## 5. Supervision
+
+### 5.1 The supervisor
+
+- **S5.1** Runs up to `--parallel` tasks (default 3) at once, each in its own tab; the rest wait
+  `queued` in order of creation.
+- **S5.2** Works in **ticks**: each tick advances every running task by at most one step. A step never
+  blocks longer than one bridge command (the bridge's own timeouts bound it); waiting is done by
+  coming back on a later tick. A failure in one task never stops another.
+- **S5.3** The loop ends when no task is running, queued, paused with a time to resume, or holding
+  an owner's answer to send (`run`), or runs until interrupted (`resume --watch`). Ctrl+C stops after
+  the current step; the tasks stay resumable.
+- **S5.3a** One supervisor runs per state directory (a lock file holding its pid). It works **every**
+  unsettled task in the directory, so a second `run` while one is running only queues its tasks and
+  the running supervisor takes them over.
+- **S5.3b** An error in a step that is not one of §5.2 (a `gh` failure, a selector that missed) is a
+  recovery: the step is tried again after 10 s, doubling; after `maxRecoveries` the task fails with
+  the error.
+
+### 5.2 Observations
+
+Each tick a working task reads its tab and classifies it as one of:
+
+| Observation | When |
+| --- | --- |
+| `generating` | the provider's stop control is present |
+| `idle` | no stop control, a composer is present |
+| `loading` | neither a composer nor the signed-out page: the page is still building |
+| `error` | the provider shows a failed answer (an error notice, or a *Retry* control on the last answer) |
+| `rate-limited` | the provider says a usage limit was reached |
+| `logged-out` | the page offers to log in instead of a composer |
+| `tab-missing` | the bridge answers that the tab does not exist |
+| `unreachable` | the bridge does not answer, or the browser is not connected |
+
+An observation also carries the **id of the newest answer** (its first message id; the provider
+renders old turns lazily, so answers are not counted), the text of that answer and the tab's URL.
+
+### 5.3 Rules
+
+- **S5.4 Answer done.** An answer is complete when the observation is `idle`, the newest answer's id
+  differs from the newest one when the last message was sent (a retried answer gets a new id in the
+  same turn), and it stayed so for `quietSeconds` (5).
+- **S5.5 Lost message.** **Given** a message was sent and no new answer and no `generating` were seen
+  for `sendGraceSeconds` (90), **then** the message is sent again once; a second miss is an `error`.
+- **S5.6 Tab lost.** **Given** `tab-missing`, **then** the session URL is opened in a new tab and the
+  task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`.
+- **S5.7 Provider error.** **Given** `error`, **then** the provider's retry control is used; when there
+  is none, a nudge is sent. After `maxRecoveries` (5) recoveries without a complete answer in between,
+  the task fails.
+- **S5.8 Unreachable.** **Given** `unreachable`, **then** the task waits, retrying with a backoff of
+  10 s doubling to 5 min; it is never failed for this alone.
+- **S5.9 Logged out.** **Given** `logged-out`, **then** every task of that provider and browser is
+  `paused` with the reason, until `webaiagent resume`.
+- **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task is `paused` for 30 min (or until the
+  time the provider names), then sends a nudge.
+- **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
+  reloaded; this counts as a recovery (S5.7).
+- **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is
+  reloaded once; still generating after another 10 min counts as `error`.
+- **S5.12** On a complete answer the report decides: `pr-opened`/`pr-updated` → `reviewing`;
+  `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason;
+  `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
+  without a result").
+
+## 6. Browser and provider
+
+### 6.1 Bridge
+
+Commands go to the bridge as `POST /cmd` with the header `X-AiShell: 1`, a JSON body
+`{ cmd, browser, tab, say, … }` and `bridgeTimeout`. Every command carries a `say` naming the task,
+so the owner sees in the step log which task did what. `--browser` names the browser; with exactly one
+connected it may be left out. The bridge's error texts `No tab with id`/`Invalid tab ID` mean
+`tab-missing`; `is not connected`, `timeout: is the port switched on?` and a refused connection mean
+`unreachable`.
+
+`eval` is not used: chat sites forbid it by their content security policy.
+
+### 6.2 Selectors (ChatGPT)
+
+Checked against chatgpt.com on 2026-12-13. A hypothesis about a third-party page: they live in one
+table (`adapters/chatgpt.py`), are tried in order, and a mismatch fails loudly ("composer not
+found") rather than guessing.
+
+| Role | Selectors |
+| --- | --- |
+| composer | `div.ProseMirror[data-composer-markdown]`, `#prompt-textarea` |
+| add menu | `button[data-composer-navigation-target="add-context"]` |
+| GitHub connector item | `[data-mention-section-id="plugins"] button[data-plugin-impression-id^="connector_76869538009648d5b282a4bb21c3d1"]` |
+| GitHub attached | `div.ProseMirror [data-prompt-link-label="$github"]` |
+| send | `button[data-testid="send-button"]`, `button[aria-label="Send"]`, `button#composer-submit-button` |
+| stop | `button[data-testid="stop-button"]`, `button[aria-label="Stop streaming"]`, `button[aria-label="Stop"]` |
+| turn | `[data-virtualized-turn]` |
+| answer | `[data-chatgpt-assistant-response][data-final-response]`, `[data-message-author-role="assistant"]` |
+| retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]` |
+| logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
+
+¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
+page confirms it.
+
+### 6.3 Opening a session
+
+1. `open` the provider's new-chat URL (`--chat-url` may name a project's URL instead) in a new tab;
+2. wait for the composer (30 s);
+3. open the add menu, click the GitHub connector, check that `$github` is in the composer — else fail
+   with "GitHub connector not found: is the GitHub app connected in ChatGPT?";
+4. `type` the work prompt after it (newlines are kept), click send;
+5. the session URL is read on the next observation (`/c/<id>`).
+
+## 7. Review
+
+The review reads the pull request through `gh` and yields findings, each **blocking** or a **note**:
+
+| Check | Finding |
+| --- | --- |
+| the pull request exists and belongs to the task's repository | blocking |
+| it is open (merged counts as done) | blocking when closed unmerged |
+| its base is the task's base branch | blocking |
+| for `direct`, the head is in the repository; for `fork`, in the fork | blocking |
+| for an issue task, the body references `#n` | blocking |
+| every commit subject starts with `+ - * # !` and a space | blocking (`--commit-style any` turns it off) |
+| no AI trace in title, body, branch or commits (`Co-Authored-By` naming an AI, `Generated with`, ChatGPT, OpenAI, Codex, Claude, Copilot, Gemini) | blocking |
+| at least one changed file is a test (path or name contains `test` or `spec`) | blocking |
+| checks: any failed | blocking, naming the checks |
+| checks: any pending | wait (polled each minute, at most 2 h, then a note) |
+| commits not signed | note |
+
+- **S7.1** No blocking finding: the task is `done`. With `--ready` the draft is marked ready for review.
+  Notes are kept in the task and printed.
+- **S7.2** Blocking findings: a review follow-up (§4.2); after `maxReviews` the task is `needs-input`
+  with the findings.
+
+## 8. Command line
+
+| Command | Behaviour |
+| --- | --- |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue]` | create the tasks and supervise until all are settled |
+| `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
+| `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
+| `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session |
+| `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
+| `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
+| `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
+
+Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
+usage error.
+
+## 9. Sources
+
+- Bridge protocol: AiShellExtension `docs/SPEC.md` §4–§5 (same owner, LGPL-3.0-or-later).
+- ChatGPT selectors: AiShellExtension `extension/src/domain/providers.js` for composer, send and
+  stop; the rest observed on chatgpt.com 2026-12-13 (§6.2).
+- House rules: the owner's working agreement as distilled in GitHubIssueWorker's `AGENTS.md`.
