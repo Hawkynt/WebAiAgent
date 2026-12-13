@@ -1,0 +1,119 @@
+"""The status command's public output contract (S8.1)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from web_ai_agent.adapters.store import FileStore
+from web_ai_agent.cli import main
+from web_ai_agent.domain.task import Task, TaskState
+
+
+@pytest.fixture
+def state_dir(tmp_path: Path) -> Path:
+    store = FileStore(tmp_path)
+    store.save(Task(id="tsecond", repo="owner/repo", created_at=2))
+    store.save(
+        Task(
+            id="tfirst",
+            repo="owner/repo",
+            created_at=1,
+            issue=12,
+            issue_title="Status output",
+            state=TaskState.NEEDS_INPUT,
+            reason="waiting for input",
+            pr="https://github.com/owner/repo/pull/13",
+            session_url="https://example.com/session",
+            chat_url="https://example.com/project",
+            question="Which option?",
+            findings=("first finding", "second finding"),
+            notes=("a note",),
+        )
+    )
+    return tmp_path
+
+
+FIRST = {
+    "id": "tfirst",
+    "repo": "owner/repo",
+    "issue": 12,
+    "title": "Status output",
+    "state": "needs-input",
+    "reason": "waiting for input",
+    "pr": "https://github.com/owner/repo/pull/13",
+    "chat": "https://example.com/session",
+    "question": "Which option?",
+    "findings": ["first finding", "second finding"],
+    "notes": ["a note"],
+}
+
+SECOND = {
+    "id": "tsecond",
+    "repo": "owner/repo",
+    "issue": None,
+    "title": None,
+    "state": "queued",
+    "reason": None,
+    "pr": None,
+    "chat": None,
+    "question": None,
+    "findings": [],
+    "notes": [],
+}
+
+
+def test_s8_1_given_tasks_when_json_status_then_array_in_store_order(
+    state_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == [FIRST, SECOND]
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("args", [("tfirst", "--json"), ("--json", "tfirst")])
+def test_s8_1_given_task_id_when_json_status_then_one_object(
+    state_dir: Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", *args]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == FIRST
+    assert captured.err == ""
+
+
+def test_s8_1_given_empty_store_when_json_status_then_empty_array(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(tmp_path), "status", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == []
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("options", [(), ("--json",)])
+def test_s8_1_given_unknown_id_when_status_then_usage_error(
+    state_dir: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "tmissing", *options]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "tmissing" in captured.err
+
+
+def test_s8_1_given_task_when_plain_status_then_existing_output(
+    state_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "tfirst"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "tfirst  needs-input  owner/repo#12\n"
+        "    pr: https://github.com/owner/repo/pull/13\n"
+        "    chat: https://example.com/session\n"
+        "    why: waiting for input\n"
+        "    question: Which option?\n"
+        "    finding: first finding\n"
+        "    finding: second finding\n"
+        "    note: a note\n"
+    )
+    assert captured.err == ""

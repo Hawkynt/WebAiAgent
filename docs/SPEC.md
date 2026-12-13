@@ -263,11 +263,22 @@ The review reads the pull request through `gh` and yields findings, each **block
 | --- | --- |
 | `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
-| `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
+| `webaiagent status [task] [--json]` | the tasks, their states, sessions, pull requests and findings; optionally as JSON (S8.1) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session |
 | `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
 | `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
+
+**S8.1 — Task status.** Given tasks in the state directory, when `webaiagent status --json`
+runs, stdout contains a single JSON array of task objects in the same order as the human-readable
+list (an empty array if there are no tasks). With a task id, stdout contains just that task as a
+JSON object, not an array. Each object always contains exactly `id`, `repo`, `issue`, `title`,
+`state`, `reason`, `pr`, `chat`, `question`, `findings`, and `notes`. `title` is the issue title,
+`state` is the task state's string value, and `chat` is the session URL. Missing scalar values
+are JSON null (including empty titles and reasons); findings and notes are arrays, empty when
+absent. Successful status commands exit 0. An unknown task id in either output mode exits 2,
+writes a diagnostic to stderr, and leaves stdout empty. Without `--json`, the existing
+human-readable format is unchanged.
 
 Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
 usage error.
