@@ -31,11 +31,13 @@ SELECTORS = {
     "last_turn": "[data-virtualized-turn]:last-child",
     "last_answer": "[data-virtualized-turn]:last-child [data-final-response]",
     "retry": 'button[data-testid="regenerate-thread-error-button"], button[aria-label="Retry"]',
+    "turn_retry": "[data-virtualized-turn]:last-child "
+    'button[data-testid="regenerate-thread-error-button"], '
+    '[data-virtualized-turn]:last-child button[aria-label="Retry"]',
     "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
 }
 
 COMPOSER_MARKS = ("data-composer-markdown=",)
-RETRY_MARKS = ("data-testid=regenerate-thread-error-button", "aria-label=Retry")
 
 _ERROR_TEXT = re.compile(
     r"something went wrong|network error|error in (the )?message stream|an error occurred"
@@ -66,16 +68,22 @@ def has_mark(tree: dict[str, Any] | None, marks: tuple[str, ...]) -> bool:
     return any(a in marks for n in nodes(tree) for a in n.get("attrs", ()))
 
 
-def answer_id(turn: dict[str, Any] | None) -> str:
-    """The newest final answer's id: its first message id, else its turn key, else ''."""
-    turn_key = ""
-    for n in nodes(turn):
-        attrs = dict(a.split("=", 1) for a in n.get("attrs", ()) if "=" in a)
-        turn_key = turn_key or attrs.get("data-turn-key", "")
-        if "data-final-response" in attrs:
-            ids = attrs.get("data-chatgpt-search-message-ids", "").split()
-            return ids[0] if ids else turn_key or "answer"
-    return ""
+def _attrs(node: dict[str, Any] | None) -> dict[str, str]:
+    return dict(a.split("=", 1) for a in (node or {}).get("attrs", ()) if "=" in a)
+
+
+def answer_id(final: dict[str, Any] | None, turn: dict[str, Any] | None) -> str:
+    """The newest final answer's id: its first message id, else its turn's key, else ''.
+
+    Both nodes come from their own `outline` (depth 1), never from a walk of the whole turn: a
+    long turn of tool activity can exhaust the outline's element limit before the answer."""
+    if final is None:
+        return ""
+    ids = _attrs(final).get("data-chatgpt-search-message-ids", "").split()
+    if ids:
+        return ids[0]
+    key = next((_attrs(k).get("data-turn-key") for k in (turn or {}).get("kids", ())), None)
+    return key or _attrs(turn).get("data-turn-key") or "answer"
 
 
 class ChatGpt:
@@ -166,16 +174,17 @@ class ChatGpt:
             if self._outline(tab, "signed_out", say, depth=1) is not None:
                 return Observation(Look.LOGGED_OUT, url=url)
             return Observation(Look.LOADING, url=url, detail="composer not found")
-        turn = self._outline(tab, "last_turn", say, depth=14)
+        turn = self._outline(tab, "last_turn", say, depth=1)
         if turn is None and "/c/" in url:
             # A conversation shows its composer well before its turns (~35 s on 2026-12-13).
             return Observation(Look.LOADING, url=url, detail="conversation not rendered yet")
-        aid = answer_id(turn)
-        can_retry = has_mark(turn, RETRY_MARKS)
+        final = self._outline(tab, "last_answer", say, depth=1) if turn is not None else None
+        aid = answer_id(final, turn)
         if self._outline(tab, "stop", say, depth=1) is not None:
             return Observation(Look.GENERATING, answer_id=aid, url=url)
         answer = self._text(tab, SELECTORS["last_answer"], say) if aid else ""
         if not aid and turn is not None:
+            can_retry = self._outline(tab, "turn_retry", say, depth=1) is not None
             tail = self._text(tab, SELECTORS["last_turn"], say)[-600:]
             if _LIMIT_TEXT.search(tail):
                 return Observation(Look.RATE_LIMITED, url=url, detail=tail.strip()[-200:])
