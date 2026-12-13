@@ -215,8 +215,11 @@ found") rather than guessing.
 | send | `button[data-testid="send-button"]`, `button[aria-label="Send"]`, `button#composer-submit-button` |
 | stop | `button[data-testid="stop-button"]`, `button[aria-label="Stop streaming"]`, `button[aria-label="Stop"]` |
 | turn | `[data-virtualized-turn]` |
-| answer | `[data-chatgpt-assistant-response][data-final-response]`, `[data-message-author-role="assistant"]` |
-| retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]` |
+| answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
+| retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
+
+The answer and the retry control are looked up by their own selectors, never by walking the last
+turn's `outline`: a long turn of tool activity can exhaust the outline's element limit first.
 | logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
 
 ¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
