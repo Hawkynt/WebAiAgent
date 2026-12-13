@@ -1,0 +1,95 @@
+"""SPEC §4.1, §4.2 — what is said to the provider."""
+
+from web_ai_agent.domain.prompt import answer_message, nudge_message, review_message, work_prompt
+from web_ai_agent.domain.report import BEGIN, END
+from web_ai_agent.domain.task import Delivery, Task
+
+ISSUE_TASK = Task(
+    id="t000001", repo="octo/widgets", created_at=0, issue=12, issue_title="Sort widgets by name"
+)
+TEXT_TASK = Task(
+    id="t000002",
+    repo="octo/widgets",
+    created_at=0,
+    issue_title="Add a dark theme",
+    issue_text="Add a dark theme.\nIt follows the system setting.",
+    delivery=Delivery.FORK,
+    fork="me/widgets",
+    base="develop",
+)
+
+
+def order(text: str, *parts: str) -> None:
+    positions = [text.find(p) for p in parts]
+    assert all(p >= 0 for p in positions), [
+        p for p, i in zip(parts, positions, strict=True) if i < 0
+    ]
+    assert positions == sorted(positions), parts
+
+
+def test_the_work_prompt_has_its_parts_in_the_specified_order() -> None:
+    p = work_prompt(ISSUE_TASK)
+    order(
+        p,
+        "one pull request",
+        "octo/widgets",
+        "GitHub connector",
+        "AGENTS.md",
+        "SDD",
+        "BDD",
+        "DDD",
+        "TDD",
+        "feature/12-sort-widgets-by-name",
+        "draft",
+        "question",
+        BEGIN,
+        END,
+    )
+
+
+def test_an_issue_task_names_the_issue_and_asks_to_close_it_on_merge() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "issue #12" in p
+    assert "Closes #12" in p
+    assert "main" in p
+
+
+def test_a_text_issue_is_quoted_in_full_and_a_fork_names_both_repositories() -> None:
+    p = work_prompt(TEXT_TASK)
+    assert "Add a dark theme.\nIt follows the system setting." in p
+    assert "me/widgets" in p
+    assert "octo/widgets:develop" in p
+    assert "Closes #" not in p
+
+
+def test_the_prompt_forbids_ai_traces_merging_and_pushing_to_the_base() -> None:
+    p = work_prompt(ISSUE_TASK).lower()
+    for phrase in ("co-authored-by", "never merge", "never push to"):
+        assert phrase in p
+
+
+def test_the_repository_rules_win_over_the_defaults() -> None:
+    assert "they win" in work_prompt(ISSUE_TASK)
+
+
+def test_every_follow_up_asks_for_the_report() -> None:
+    for message in (
+        nudge_message(),
+        review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3"),
+        answer_message("Take option B."),
+    ):
+        assert BEGIN in message and END in message
+
+
+def test_the_review_message_lists_each_finding_and_keeps_the_branch() -> None:
+    m = review_message(["no test changed", "commit abc1234 lacks a prefix"], "PR-URL")
+    assert "- no test changed" in m
+    assert "- commit abc1234 lacks a prefix" in m
+    assert "same branch" in m
+    assert "PR-URL" in m
+
+
+def test_the_owners_answer_is_sent_verbatim() -> None:
+    assert answer_message("Take option B.\nKeep it small.").startswith(
+        "Take option B.\nKeep it small."
+    )

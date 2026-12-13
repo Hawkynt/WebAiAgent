@@ -1,0 +1,111 @@
+"""SPEC §4.3 — the report a provider ends every answer with."""
+
+import json
+
+from web_ai_agent.domain.report import ReportStatus, parse_report
+
+REPO = "octo/widgets"
+
+
+def block(**fields: str) -> str:
+    return "WEBAIAGENT-REPORT\n" + json.dumps(fields) + "\nEND-WEBAIAGENT-REPORT"
+
+
+def lines_block(*lines: str) -> str:
+    return "\n".join(["WEBAIAGENT-REPORT", *lines, "END-WEBAIAGENT-REPORT"])
+
+
+def test_given_a_report_when_parsed_then_its_fields_are_read() -> None:
+    text = "Done.\n\n" + block(
+        status="pr-opened",
+        pr="https://github.com/octo/widgets/pull/7",
+        branch="feature/12-sort-order",
+        summary="sorted widgets by name",
+    )
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.status is ReportStatus.PR_OPENED
+    assert report.pr == "https://github.com/octo/widgets/pull/7"
+    assert report.branch == "feature/12-sort-order"
+    assert report.summary == "sorted widgets by name"
+
+
+def test_given_two_reports_then_the_last_one_counts_S4_1() -> None:
+    text = block(status="working") + "\nmore work\n" + block(status="failed", reason="no access")
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.status is ReportStatus.FAILED
+    assert report.reason == "no access"
+
+
+def test_flattened_text_without_any_line_break_still_parses_S4_1() -> None:
+    # What `innerText` gave on chatgpt.com 2026-12-13 for an answer not laid out: no line breaks,
+    # the code block's language label and copy button glued to the marker.
+    text = (
+        "ChatGPT said:ChatGPTDone, the PR is open.jsonCopy codeWEBAIAGENT-REPORT"
+        '{"status": "needs-input", "question": "Which storage?\\nA) files\\nB) sqlite"}'
+        "END-WEBAIAGENT-REPORTSources"
+    )
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.status is ReportStatus.NEEDS_INPUT
+    assert report.question == "Which storage?\nA) files\nB) sqlite"
+
+
+def test_json_keys_are_case_insensitive_and_unknown_keys_are_kept() -> None:
+    report = parse_report(block(Status="working", Extra="x"), REPO)
+    assert report is not None
+    assert report.status is ReportStatus.WORKING
+    assert report.extra == {"extra": "x"}
+
+
+def test_a_key_value_body_is_the_fallback_with_indented_continuations_S4_1() -> None:
+    text = lines_block(
+        "Status: needs-input", "QUESTION: Which storage?", "  A) files", "  B) sqlite"
+    )
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.status is ReportStatus.NEEDS_INPUT
+    assert report.question == "Which storage?\nA) files\nB) sqlite"
+
+
+def test_a_short_pr_reference_is_normalized() -> None:
+    report = parse_report(block(status="pr-updated", pr="octo/widgets#7"), REPO)
+    assert report is not None
+    assert report.pr == "https://github.com/octo/widgets/pull/7"
+
+
+def test_given_no_report_and_one_pr_url_of_the_repo_then_it_counts_as_opened_S4_2() -> None:
+    text = "I opened https://github.com/octo/widgets/pull/31 for you."
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.status is ReportStatus.PR_OPENED
+    assert report.pr == "https://github.com/octo/widgets/pull/31"
+
+
+def test_a_pr_url_of_another_repository_does_not_count_S4_2() -> None:
+    assert parse_report("see https://github.com/other/thing/pull/3", REPO) is None
+
+
+def test_the_fork_counts_as_the_tasks_repository_for_the_fallback() -> None:
+    text = "PR: https://github.com/octo/widgets/pull/9 from me/widgets"
+    assert parse_report(text, REPO, also=("me/widgets",)) is not None
+
+
+def test_several_pr_urls_without_a_report_are_ambiguous_S4_2() -> None:
+    text = "https://github.com/octo/widgets/pull/1 and https://github.com/octo/widgets/pull/2"
+    assert parse_report(text, REPO) is None
+
+
+def test_an_unknown_status_counts_as_no_report_S4_3() -> None:
+    assert parse_report(block(status="celebrating"), REPO) is None
+
+
+def test_broken_json_counts_as_no_report_S4_3() -> None:
+    assert (
+        parse_report('WEBAIAGENT-REPORT{"status": "pr-opened",END-WEBAIAGENT-REPORT', REPO) is None
+    )
+
+
+def test_an_unterminated_block_is_not_a_report() -> None:
+    assert parse_report('WEBAIAGENT-REPORT\n{"status": "pr-opened"}\n', REPO) is None

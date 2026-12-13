@@ -1,0 +1,114 @@
+"""What is said to the provider (SPEC §4.1, §4.2)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from .report import BEGIN, END
+from .task import Delivery, Task
+
+GUIDES = "AGENTS.md, CLAUDE.md, CONTRIBUTING.md and .github/copilot-instructions.md"
+
+REPORT_FORMAT = f"""\
+End EVERY answer with this report as the very last thing: a plain code block holding the line \
+{BEGIN}, then ONE JSON object on ONE line, then the line {END}. Leave out keys that do not apply. \
+Write line breaks inside values as \\n.
+
+```
+{BEGIN}
+{{"status": "pr-opened", "pr": "https://github.com/OWNER/REPO/pull/N", "branch": "BRANCH", "summary": "one line of what was done"}}
+{END}
+```
+
+status is one of: pr-opened, pr-updated (after fixing an existing pull request), needs-input (then \
+add "question" with options and your recommendation), working (only if you must stop before the \
+pull request is ready; I will tell you to go on), failed (then add "reason")."""
+
+
+def _where(task: Task) -> str:
+    if task.delivery is Delivery.FORK and task.fork:
+        return (
+            f"You cannot push to {task.repo}. Push your branch to the fork {task.fork} and open "
+            f"the pull request from there against {task.repo}:{task.base}."
+        )
+    return f"Push your branch to {task.repo} itself and open the pull request against {task.base}."
+
+
+def _what(task: Task) -> str:
+    if task.issue:
+        return (
+            f"Work on issue #{task.issue} of {task.repo}"
+            + (f' ("{task.issue_title}")' if task.issue_title else "")
+            + ". Read the issue and all its comments with the GitHub connector first."
+        )
+    return (
+        f"Work on this issue for {task.repo} (it is not filed on GitHub):\n\n"
+        f"<issue>\n{task.issue_text.strip()}\n</issue>"
+    )
+
+
+def work_prompt(task: Task) -> str:
+    """The first message of a session (S4.1), in the specified order."""
+    link = (
+        f"links the issue with `Closes #{task.issue}`"
+        if task.issue
+        else "restates the issue in one line"
+    )
+    return f"""\
+You are a careful senior developer. Your goal: one pull request that fully resolves the issue below, \
+ready for review.
+
+Repository: {task.repo} (base branch: {task.base})
+{_what(task)}
+{_where(task)}
+
+Use the GitHub connector for everything on GitHub: reading the code, the issue, creating the branch, \
+committing, pushing and opening the pull request. Before you change anything, read the repository's \
+own guides if present: {GUIDES}. If they say something different from the defaults below, they win.
+
+Method, in this order:
+1. SDD: write or update the specification (spec document, README or docs) first; it is authoritative.
+2. BDD: state the requirement as observable behaviour, given/when/then, and turn it into tests.
+3. DDD: use the domain's own language; keep the domain model pure, free of infrastructure.
+4. TDD: add the failing test first, then the code that makes it pass, then refactor.
+Reuse what the repository already has before writing something new. Keep the change focused on the \
+issue.
+
+Defaults (unless the repository's guides say otherwise):
+- Branch `{task.branch_hint}` from {task.base}.
+- Commit subjects start with one of `+` added, `-` removed, `*` changed, `#` bug fixed, `!` critical \
+to-do, then a space; one concern a commit; no prose paragraphs in commit messages.
+- No trace of an AI anywhere: no Co-Authored-By line naming an AI, no "Generated with" footer, no \
+mention of an assistant in branch names, commits, code, the pull request title or body.
+- Open the pull request as a draft. Its body {link} and lists what was done as short lines with \
+the same prefixes.
+- You cannot run the build here: still write the tests, and check the pull request's CI checks \
+through the connector after pushing; fix what fails.
+
+Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
+impossible, do not guess: ask one concrete question with options and your recommendation.
+
+{REPORT_FORMAT}"""
+
+
+def nudge_message() -> str:
+    """S4.2 nudge."""
+    return (
+        "Please continue where you stopped and finish the pull request: commit, push, open or "
+        "update it, check its CI.\n\n" + REPORT_FORMAT
+    )
+
+
+def review_message(findings: Iterable[str], pr: str) -> str:
+    """S4.2 review: the blocking findings of SPEC §7."""
+    lines = "\n".join(f"- {f}" for f in findings)
+    return (
+        f"I reviewed {pr}. Please fix these on the same branch, so the same pull request updates:"
+        f"\n\n{lines}\n\nRewrite a commit message only by adding a new commit or by amending your "
+        "own last commit on that branch.\n\n" + REPORT_FORMAT
+    )
+
+
+def answer_message(text: str) -> str:
+    """S4.2 answer: the owner's words verbatim, then the report reminder."""
+    return text.rstrip() + "\n\n" + REPORT_FORMAT

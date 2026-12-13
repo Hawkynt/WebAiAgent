@@ -1,0 +1,177 @@
+"""Tasks (SPEC §3): what to do, where, and how far it has come."""
+
+from __future__ import annotations
+
+import re
+import secrets
+from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
+from typing import Any
+
+_REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
+_ISSUE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
+
+
+class TaskState(StrEnum):
+    QUEUED = "queued"
+    OPENING = "opening"
+    PROMPTING = "prompting"
+    WORKING = "working"
+    REVIEWING = "reviewing"
+    NEEDS_INPUT = "needs-input"
+    PAUSED = "paused"
+    DONE = "done"
+    FAILED = "failed"
+
+    @property
+    def settled(self) -> bool:
+        return self in (TaskState.DONE, TaskState.FAILED)
+
+    @property
+    def running(self) -> bool:
+        return self in (
+            TaskState.OPENING,
+            TaskState.PROMPTING,
+            TaskState.WORKING,
+            TaskState.REVIEWING,
+        )
+
+
+class Delivery(StrEnum):
+    DIRECT = "direct"
+    FORK = "fork"
+
+
+def parse_repo(value: str) -> str:
+    if not _REPO.match(value):
+        raise ValueError(f"not a repository (owner/name): {value!r}")
+    return value
+
+
+def parse_issue(value: str) -> tuple[str, int]:
+    m = _ISSUE.match(value.strip())
+    if not m:
+        raise ValueError(f"not an issue (owner/name#number): {value!r}")
+    return m.group(1), int(m.group(2))
+
+
+def new_task_id() -> str:
+    return "t" + secrets.token_hex(3)
+
+
+def slug(text: str, limit: int = 40) -> str:
+    words = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return words[:limit].rstrip("-") or "change"
+
+
+@dataclass(frozen=True)
+class Event:
+    at: float
+    state: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class Task:
+    """One unit of work. Immutable: every change makes a new value (`dataclasses.replace`)."""
+
+    id: str
+    repo: str
+    created_at: float
+    issue: int | None = None
+    issue_title: str = ""
+    issue_text: str = ""
+    base: str = "main"
+    delivery: Delivery = Delivery.DIRECT
+    fork: str | None = None
+    provider: str = "chatgpt"
+    browser: str | None = None
+    chat_url: str | None = None
+    ready_when_done: bool = False
+    commit_style: str = "house"
+
+    state: TaskState = TaskState.QUEUED
+    paused_from: TaskState | None = None
+    paused_until: float | None = None
+    reason: str = ""
+    history: tuple[Event, ...] = ()
+
+    # Session (SPEC §5)
+    tab: int | None = None
+    session_url: str | None = None
+    last_message: str = ""
+    sent_at: float | None = None
+    answer_at_send: str = ""
+    resent: bool = False
+    seen_generating: bool = False
+    generating_since: float | None = None
+    idle_since: float | None = None
+    loading_since: float | None = None
+    reloaded_at: float | None = None
+    recoveries: int = 0
+    nudges: int = 0
+    reviews: int = 0
+    backoff_until: float | None = None
+    backoff: float = 0.0
+
+    # Result
+    pr: str | None = None
+    question: str | None = None
+    pending_answer: str | None = None
+    findings: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    review_started_at: float | None = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.repo}#{self.issue}" if self.issue else f"{self.repo} ({self.issue_title})"
+
+    @property
+    def branch_hint(self) -> str:
+        name = slug(self.issue_title or self.issue_text[:60])
+        return f"feature/{self.issue}-{name}" if self.issue else f"feature/{name}"
+
+    @property
+    def head_repo(self) -> str:
+        return self.fork if self.delivery is Delivery.FORK and self.fork else self.repo
+
+    def moved(self, state: TaskState, reason: str, now: float) -> Task:
+        """The task in a new state, the change appended to its history (S3.5)."""
+        return replace(
+            self,
+            state=state,
+            reason=reason,
+            history=(*self.history, Event(now, state.value, reason)),
+        )
+
+    def sent(self, message: str, last_answer: str, now: float, *, resend: bool = False) -> Task:
+        """A message went into the session: the answer to beat (the newest one before it) and the
+        clocks restart."""
+        return replace(
+            self,
+            last_message=message,
+            sent_at=now,
+            answer_at_send=last_answer,
+            resent=resend,
+            seen_generating=False,
+            generating_since=None,
+            idle_since=None,
+            loading_since=None,
+            reloaded_at=None,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> Task:
+        d = dict(data)
+        d["state"] = TaskState(d["state"])
+        d["delivery"] = Delivery(d["delivery"])
+        if d.get("paused_from"):
+            d["paused_from"] = TaskState(d["paused_from"])
+        d["history"] = tuple(Event(**e) for e in d.get("history", ()))
+        for key in ("findings", "notes"):
+            d[key] = tuple(d.get(key, ()))
+        known = Task.__dataclass_fields__
+        return Task(**{k: v for k, v in d.items() if k in known})

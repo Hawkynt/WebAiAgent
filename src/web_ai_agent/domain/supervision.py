@@ -1,0 +1,193 @@
+"""Supervision rules (SPEC §5.3): what a working task does with each observation of its session.
+
+Pure: `decide` and `after_answer` take a task and return the next task and one decision. The
+supervisor carries the decision out through the adapters.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from .report import ReportStatus, parse_report
+from .task import Task
+
+
+class Look(StrEnum):
+    """How a session looks at one moment (SPEC §5.2)."""
+
+    GENERATING = "generating"
+    IDLE = "idle"
+    LOADING = "loading"
+    ERROR = "error"
+    RATE_LIMITED = "rate-limited"
+    LOGGED_OUT = "logged-out"
+    TAB_MISSING = "tab-missing"
+    UNREACHABLE = "unreachable"
+
+
+@dataclass(frozen=True)
+class Observation:
+    look: Look
+    answer_id: str = ""
+    last_answer: str = ""
+    url: str = ""
+    detail: str = ""
+    can_retry: bool = False
+    limit_until: float | None = None
+
+
+@dataclass(frozen=True)
+class Limits:
+    quiet: float = 5
+    send_grace: float = 90
+    max_recoveries: int = 5
+    max_turn: float = 90 * 60
+    reload_grace: float = 10 * 60
+    max_nudges: int = 3
+    max_reviews: int = 4
+    rate_pause: float = 30 * 60
+    backoff_start: float = 10
+    backoff_max: float = 5 * 60
+    review_poll: float = 60
+    review_max: float = 2 * 60 * 60
+
+
+class Act(StrEnum):
+    WAIT = "wait"
+    COMPLETE = "complete"
+    RESEND = "resend"
+    RETRY = "retry"
+    NUDGE = "nudge"
+    REOPEN = "reopen"
+    RESTART = "restart"
+    RELOAD = "reload"
+    PAUSE = "pause"
+    PAUSE_PROVIDER = "pause-provider"
+    REVIEW = "review"
+    ASK = "ask"
+    FAIL = "fail"
+
+
+@dataclass(frozen=True)
+class Decision:
+    act: Act
+    reason: str = ""
+    until: float | None = None
+    url: str | None = None
+    answer: str = ""
+
+
+def _recovery(task: Task, can_retry: bool, why: str, limits: Limits) -> tuple[Task, Decision]:
+    if task.recoveries >= limits.max_recoveries:
+        return task, Decision(Act.FAIL, f"{why}; gave up after {task.recoveries} recoveries")
+    task = replace(task, recoveries=task.recoveries + 1)
+    return task, Decision(Act.RETRY if can_retry else Act.NUDGE, why)
+
+
+def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task, Decision]:
+    """The next step of a working task, given how its session looks now."""
+    if o.look is Look.UNREACHABLE:  # S5.8
+        backoff = min(
+            limits.backoff_max, task.backoff * 2 if task.backoff else limits.backoff_start
+        )
+        task = replace(task, backoff=backoff, backoff_until=now + backoff)
+        return task, Decision(Act.WAIT, o.detail or "bridge or browser not reachable")
+    if task.backoff:
+        task = replace(task, backoff=0.0, backoff_until=None)
+
+    if o.look is not Look.LOADING and task.loading_since is not None:
+        task = replace(task, loading_since=None)
+    if o.url and "/c/" in o.url and o.url != task.session_url:
+        task = replace(task, session_url=o.url)
+
+    match o.look:
+        case Look.TAB_MISSING:  # S5.6
+            if task.session_url:
+                return task, Decision(Act.REOPEN, "tab lost", url=task.session_url)
+            return task, Decision(Act.RESTART, "tab lost before the chat had an address")
+        case Look.LOGGED_OUT:  # S5.9
+            return task, Decision(Act.PAUSE_PROVIDER, "signed out of the chat site")
+        case Look.RATE_LIMITED:  # S5.10
+            until = o.limit_until or now + limits.rate_pause
+            return task, Decision(Act.PAUSE, o.detail or "usage limit reached", until=until)
+        case Look.ERROR:  # S5.7
+            return _recovery(task, o.can_retry, o.detail or "the chat failed to answer", limits)
+        case Look.GENERATING:
+            return _generating(task, now, limits)
+        case Look.LOADING:
+            return _loading(task, o, now, limits)
+        case Look.IDLE:
+            return _idle(task, o, now, limits)
+    raise AssertionError(o.look)  # pragma: no cover
+
+
+def _generating(task: Task, now: float, limits: Limits) -> tuple[Task, Decision]:
+    task = replace(
+        task,
+        seen_generating=True,
+        idle_since=None,
+        generating_since=task.generating_since or now,
+    )
+    assert task.generating_since is not None
+    if now - task.generating_since <= limits.max_turn:
+        return task, Decision(Act.WAIT, "generating")
+    if task.reloaded_at is None:  # S5.11
+        return replace(task, reloaded_at=now), Decision(Act.RELOAD, "answer takes too long")
+    if now - task.reloaded_at <= limits.reload_grace:
+        return task, Decision(Act.WAIT, "generating after reload")
+    task = replace(task, generating_since=now, reloaded_at=None)
+    return _recovery(task, False, "answer still running after a reload", limits)
+
+
+def _loading(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task, Decision]:
+    """The page shows no composer yet: wait, and reload when that lasts."""
+    if task.loading_since is None:
+        return replace(task, loading_since=now), Decision(Act.WAIT, "page loading")
+    if now - task.loading_since <= limits.send_grace:
+        return task, Decision(Act.WAIT, "page loading")
+    if task.recoveries >= limits.max_recoveries:
+        return task, Decision(Act.FAIL, o.detail or "the chat page never showed its composer")
+    task = replace(task, loading_since=None, recoveries=task.recoveries + 1)
+    return task, Decision(Act.RELOAD, o.detail or "the chat page shows no composer")
+
+
+def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task, Decision]:
+    if o.answer_id and o.answer_id != task.answer_at_send:  # S5.4
+        if task.idle_since is None:
+            return replace(task, idle_since=now, generating_since=None), Decision(Act.WAIT, "quiet")
+        if now - task.idle_since >= limits.quiet:
+            task = replace(task, recoveries=0)
+            return task, Decision(Act.COMPLETE, "answer complete", answer=o.last_answer)
+        return task, Decision(Act.WAIT, "quiet")
+
+    idle_since = task.idle_since if task.idle_since is not None else now
+    task = replace(task, idle_since=idle_since, generating_since=None)
+    if not task.seen_generating:  # S5.5
+        if now - (task.sent_at or now) <= limits.send_grace:
+            return task, Decision(Act.WAIT, "waiting for the answer to start")
+        if not task.resent:
+            return task, Decision(Act.RESEND, "the message seems lost")
+        return _recovery(task, o.can_retry, "the message was not answered twice", limits)
+    if now - idle_since <= limits.send_grace:
+        return task, Decision(Act.WAIT, "answer ended without a new message")
+    return _recovery(task, o.can_retry, "the answer vanished", limits)
+
+
+def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[Task, Decision]:
+    """S5.12: what the report at the end of a complete answer means."""
+    report = parse_report(answer, task.repo, also=(task.head_repo,))
+    if report is not None:
+        match report.status:
+            case ReportStatus.PR_OPENED | ReportStatus.PR_UPDATED if report.pr:
+                task = replace(task, pr=report.pr, nudges=0)
+                return task, Decision(Act.REVIEW, f"{report.status.value}: {report.pr}")
+            case ReportStatus.NEEDS_INPUT:
+                q = report.question or "the chat asks for input without saying what"
+                return replace(task, question=q, nudges=0), Decision(Act.ASK, q)
+            case ReportStatus.FAILED:
+                return task, Decision(Act.FAIL, report.reason or "the chat reports a failure")
+    if task.nudges >= limits.max_nudges:
+        q = f"the chat stopped without a result after {task.nudges} nudges"
+        return replace(task, question=q), Decision(Act.ASK, q)
+    return replace(task, nudges=task.nudges + 1), Decision(Act.NUDGE, "no result yet")
