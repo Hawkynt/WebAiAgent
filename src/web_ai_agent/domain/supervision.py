@@ -188,6 +188,11 @@ def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[T
             case ReportStatus.FAILED:
                 return task, Decision(Act.FAIL, report.reason or "the chat reports a failure")
     if task.nudges >= limits.max_nudges:
+        if report is not None and report.status is ReportStatus.WORKING and report.pr:
+            # S5.12a: a draft that will not get further is reviewed as it stands.
+            note = f"stopped short: {report.summary or 'the chat kept reporting working'}"
+            task = replace(task, pr=report.pr, nudges=0, notes=(*task.notes, note))
+            return task, Decision(Act.REVIEW, f"working, reviewed as it stands: {report.pr}")
         q = f"the chat stopped without a result after {task.nudges} nudges"
         return replace(task, question=q), Decision(Act.ASK, q)
     return replace(task, nudges=task.nudges + 1), Decision(Act.NUDGE, "no result yet")

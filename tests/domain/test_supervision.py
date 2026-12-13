@@ -195,6 +195,17 @@ def test_no_report_nudges_until_the_limit_then_asks() -> None:
     assert "stopped without a result" in (t.question or "")
 
 
+def test_a_working_report_with_a_pr_is_reviewed_once_the_nudges_are_used_up_S5_12a() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    answer = report(f'{{"status": "working", "pr": "{pr}", "summary": "blocked by the spec"}}')
+    t, d = after_answer(working(), answer, L, T0)
+    assert d.act is Act.NUDGE
+    t, d = after_answer(working(nudges=L.max_nudges), answer, L, T0)
+    assert d.act is Act.REVIEW
+    assert t.pr == pr
+    assert any("stopped short: blocked by the spec" in n for n in t.notes)
+
+
 def test_a_pr_report_without_a_url_nudges() -> None:
     _t, d = after_answer(working(), report("status: pr-opened"), L, T0)
     assert d.act is Act.NUDGE

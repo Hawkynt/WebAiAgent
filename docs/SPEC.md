@@ -201,6 +201,11 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason;
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
   without a result").
+- **S5.12a** **Given** the nudges are used up **and** the last report is `working` but names a pull
+  request, **then** that pull request is reviewed as it stands (it stays a draft, for maintainers to
+  finish) and the report's summary is kept as a note ("stopped short: …"), instead of asking the
+  owner. Seen on PNGCrushCS 2026-12-13: a codec blocked by an unpublished specification, reported
+  `working` again after every nudge.
 
 ## 6. Browser and provider
 
