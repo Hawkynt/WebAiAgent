@@ -89,7 +89,8 @@ The work prompt is written in English and contains, in this order:
    tests; it commits through the connector anyway and validates through the pull request's CI after
    each push. This overrides only the signing and local-validation rules of the repository's guides.
    Missing samples, fixtures or a reference implementation are no reason to ask either: it implements
-   what the documentation supports and tests with data it constructs.
+   what the documentation supports and tests with data it constructs. Checks the connector cannot
+   start (a workflow that needs dispatching) are listed as not run, not asked about.
    The pull request **stays a draft**; its body lists what could not be verified, so maintainers can
    test and finish it (the owner may still mark it ready, `--ready`);
 7. what to do when it cannot finish: ask one concrete question with options and a recommendation

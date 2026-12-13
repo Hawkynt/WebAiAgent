@@ -90,7 +90,9 @@ through the pull request's CI after each push, fixing what fails. The pull reque
 end its body with a short list of what could not be verified, so maintainers can test and finish it. \
 Do not ask about signing or local validation. Missing samples, fixtures or a reference implementation \
 are not a reason to ask either: implement what the available documentation supports, test it with \
-data you construct, and list in the pull request body what stays unverified.
+data you construct, and list in the pull request body what stays unverified. The connector cannot \
+start workflows either: rely on the checks that run on their own (a draft may get only a fast tier), \
+do not ask to dispatch the others, and list them as not run.
 
 Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
 impossible, do not guess: ask one concrete question with options and your recommendation.

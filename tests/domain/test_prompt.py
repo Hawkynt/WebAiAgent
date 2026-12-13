@@ -111,3 +111,9 @@ def test_missing_samples_or_oracles_are_not_a_reason_to_ask() -> None:
     p = work_prompt(ISSUE_TASK)
     assert "samples, fixtures or a reference implementation" in p
     order(p, "cannot be signed", "samples, fixtures", "question")
+
+
+def test_checks_the_connector_cannot_start_are_listed_not_asked_about() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "cannot start workflows" in p
+    order(p, "samples, fixtures", "cannot start workflows", "question")
