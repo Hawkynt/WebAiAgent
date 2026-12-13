@@ -215,6 +215,14 @@ def test_a_pr_named_in_an_earlier_working_report_is_reviewed_when_the_chat_stall
     assert any(n.startswith("stopped short") for n in t.notes)
 
 
+def test_a_failed_report_keeps_the_pull_request_it_left_behind_S5_12() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(
+        working(), report(f'{{"status": "failed", "pr": "{pr}", "reason": "no spec"}}'), L, T0
+    )
+    assert (d.act, d.reason, t.pr) == (Act.FAIL, "no spec", pr)
+
+
 def test_a_pr_report_without_a_url_nudges() -> None:
     _t, d = after_answer(working(), report("status: pr-opened"), L, T0)
     assert d.act is Act.NUDGE

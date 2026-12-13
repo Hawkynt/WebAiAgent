@@ -200,7 +200,7 @@ renders old turns lazily, so answers are not counted), the text of that answer a
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is
   reloaded once; still generating after another 10 min counts as `error`.
 - **S5.12** On a complete answer the report decides: `pr-opened`/`pr-updated` → `reviewing`;
-  `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason;
+  `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason (and the pull request it names, if any, kept on the task);
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
   without a result").
 - **S5.12a** **Given** the nudges are used up **and** a `working` report of this task named a pull
