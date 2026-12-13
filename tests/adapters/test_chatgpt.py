@@ -173,7 +173,12 @@ def test_a_missing_connector_fails_loudly_and_closes_the_menu() -> None:
 
 
 def test_sending_types_into_the_composer_and_clicks_send() -> None:
-    script = page(extra={("type", SELECTORS["composer"]): {"ok": True, "value": "hello\nworld"}})
+    script = page(
+        extra={
+            ("type", SELECTORS["composer"]): {"ok": True, "value": "hello\nworld"},
+            ("text", SELECTORS["composer"]): {"value": "GitHub hello\nworld"},
+        }
+    )
     ChatGpt(script).send(9, "hello\nworld", "s", clear=False)
     names = [(n, a.get("selector")) for n, a in script.calls]
     assert ("type", SELECTORS["composer"]) in names
@@ -407,3 +412,48 @@ def test_a_collapsed_sidebar_is_expanded_to_reach_the_project_S6_5() -> None:
         'button[aria-label="New chat in AI Experiments"]',
     ]
     assert "/g/g-p-" in chat.url
+
+
+class Composer(Script):
+    """A new-chat composer that starts with a draft from another tab (chatgpt.com 2026-12-13)."""
+
+    def __init__(self, draft: str, sticky: bool = False) -> None:
+        super().__init__({})
+        self.content = draft
+        self.sticky = sticky  # the draft comes back however often it is cleared
+
+    def cmd(self, name: str, **args: Any) -> dict[str, Any]:
+        self.calls.append((name, args))
+        sel = args.get("selector")
+        if name == "outline" and sel in (SELECTORS["stop"], SELECTORS["github_attached"]):
+            raise ChatError(f"not found: {sel}")
+        if name == "type" and sel == SELECTORS["composer"]:
+            if args.get("clear"):
+                self.content = "Reply ok " if self.sticky else ""
+            self.content += args["value"]
+            return {"ok": True, "value": self.content[:80]}
+        if name == "click" and sel == SELECTORS["github_item"]:
+            self.content = "GitHub " + self.content
+        if name == "text" and sel == SELECTORS["composer"]:
+            return {"value": self.content}
+        return {"ok": True}
+
+
+def test_a_new_chat_is_emptied_before_the_connector_is_attached() -> None:
+    composer = Composer("prompt of another task")
+    ChatGpt(composer, sleep=lambda s: None).attach_connector(9, "s")
+    assert composer.content == "GitHub "
+
+
+def test_a_stray_draft_before_the_prompt_is_cleared_and_the_prompt_retyped() -> None:
+    composer = Composer("GitHub other task\n")
+    ChatGpt(composer, sleep=lambda s: None).send(9, "my\nprompt", "s", clear=False)
+    assert composer.content == "GitHub my\nprompt"
+    assert composer.calls[-1] == ("click", {"tab": 9, "selector": SELECTORS["send"], "say": "s"})
+
+
+def test_a_draft_that_keeps_coming_back_fails_loudly_and_nothing_is_sent() -> None:
+    composer = Composer("GitHub other task\n", sticky=True)
+    with pytest.raises(ChatError, match="holds other text"):
+        ChatGpt(composer, sleep=lambda s: None).send(9, "my prompt", "s", clear=False)
+    assert ("click", {"tab": 9, "selector": SELECTORS["send"], "say": "s"}) not in composer.calls

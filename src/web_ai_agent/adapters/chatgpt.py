@@ -151,7 +151,16 @@ class ChatGpt:
             raise ChatError(f"composer not found: {e}") from e
         return tab
 
+    def _empty_composer(self, tab: int, say: str) -> None:
+        # Its own step: `type` with clear=True empties the editor and drops the value
+        # (chatgpt.com 2026-12-13).
+        self.bridge.cmd(
+            "type", tab=tab, selector=SELECTORS["composer"], value="", clear=True, say=say
+        )
+
     def attach_connector(self, tab: int, say: str) -> None:
+        # A new chat can open holding the draft shared by every new-chat composer (SPEC §6.3).
+        self._empty_composer(tab, say)
         if self._outline(tab, "github_attached", say, depth=1) is not None:
             return
         self.bridge.cmd("click", tab=tab, selector=SELECTORS["add_menu"], say=say)
@@ -225,23 +234,34 @@ class ChatGpt:
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         if self._outline(tab, "stop", say, depth=1) is not None:
             self.bridge.cmd("click", tab=tab, selector=SELECTORS["stop"], say=say)
-            time.sleep(2)
+            self.sleep(2)
         if clear:
-            # Its own step: `type` with clear=True empties the editor and drops the value
-            # (chatgpt.com 2026-12-13).
-            self.bridge.cmd(
-                "type", tab=tab, selector=SELECTORS["composer"], value="", clear=True, say=say
-            )
-        typed = self.bridge.cmd(
-            "type", tab=tab, selector=SELECTORS["composer"], value=text, clear=False, say=say
-        )
-        if not str(typed.get("value", "")).strip():
-            raise ChatError("could not enter the text into the composer")
+            self._empty_composer(tab, say)
+        self._type(tab, text, say)
+        if not clear and not self._holds_only(tab, text, say):
+            # Another tab's draft came in (SPEC §6.3): start the composer over, once.
+            self.attach_connector(tab, say)
+            self._type(tab, text, say)
+            if not self._holds_only(tab, text, say):
+                raise ChatError("the composer holds other text than the prompt")
         try:
             self._wait(tab, "send", 10000, say)
         except ChatError as e:
             raise ChatError("the send button never became ready") from e
         self.bridge.cmd("click", tab=tab, selector=SELECTORS["send"], say=say)
+
+    def _type(self, tab: int, text: str, say: str) -> None:
+        typed = self.bridge.cmd(
+            "type", tab=tab, selector=SELECTORS["composer"], value=text, clear=False, say=say
+        )
+        if not str(typed.get("value", "")).strip():
+            raise ChatError("could not enter the text into the composer")
+
+    def _holds_only(self, tab: int, text: str, say: str) -> bool:
+        """The composer holds the prompt and the connector's label, nothing else."""
+        got = " ".join(self._text(tab, SELECTORS["composer"], say).split())
+        want = " ".join(text.split())
+        return got in (want, f"GitHub {want}", f"{want} GitHub")
 
     def observe(self, tab: int, say: str) -> Observation:
         try:

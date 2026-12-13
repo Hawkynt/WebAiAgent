@@ -251,6 +251,13 @@ page confirms it.
    text, click send;
 6. the session URL is read on the next observation (`/c/<id>`).
 
+ChatGPT keeps **one draft for every new-chat composer, shared across tabs and projects** (seen
+2026-12-13): a new chat can open with text typed in another tab, or with an old prompt. So a new
+chat's composer is emptied before the connector is attached, and before the work prompt is sent the
+composer is read back: it must hold the prompt and the connector's label (`GitHub`) and nothing else.
+Anything else is emptied, the connector attached again and the prompt typed again, once; a second
+mismatch fails with "the composer holds other text".
+
 Every later message first empties the composer in a step of its own (`type` with `clear` on
 chatgpt.com empties the editor **and drops the value**, seen 2026-12-13), then types without `clear`.
 Text that did not arrive fails with "could not enter the text into the composer".
