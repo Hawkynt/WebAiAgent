@@ -8,7 +8,7 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from ..domain.task import Task
+from ..domain.task import Task, parse_repo
 
 
 def state_dir() -> Path:
@@ -70,3 +70,29 @@ class Lock:
     def release(self) -> None:
         if self.holder() == os.getpid():
             self.path.unlink(missing_ok=True)
+
+
+class RepoList:
+    """The repositories the UI offers (SPEC §9 U1), in `<state dir>/repos.json`."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "repos.json"
+
+    def all(self) -> list[str]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return sorted({str(r) for r in data}, key=str.lower)
+
+    def _write(self, repos: list[str]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(set(repos), key=str.lower), indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def add(self, repo: str) -> None:
+        self._write([*self.all(), parse_repo(repo.strip())])
+
+    def remove(self, repo: str) -> None:
+        self._write([r for r in self.all() if r != repo])

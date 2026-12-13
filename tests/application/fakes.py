@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from web_ai_agent.domain.issue import IssueSummary
 from web_ai_agent.domain.report import BEGIN, END
 from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
@@ -163,6 +164,7 @@ class FakeGitHub:
         self.prs: dict[str, list[PullRequestFacts]] = {}
         self.ready: list[str] = []
         self.issues: dict[tuple[str, int], tuple[str, str]] = {}
+        self.listed: dict[str, list[IssueSummary]] = {}
 
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         return self.issues.get((repo, number), (f"Issue {number}", "body"))
@@ -188,3 +190,20 @@ class FakeGitHub:
 
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         return []
+
+    def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
+        return list(self.listed.get(repo, []))
+
+
+class MemoryRepos:
+    def __init__(self, *repos: str) -> None:
+        self.repos = set(repos)
+
+    def all(self) -> list[str]:
+        return sorted(self.repos, key=str.lower)
+
+    def add(self, repo: str) -> None:
+        self.repos.add(repo)
+
+    def remove(self, repo: str) -> None:
+        self.repos.discard(repo)

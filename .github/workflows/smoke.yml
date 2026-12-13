@@ -46,7 +46,7 @@ jobs:
       # Keep `gui:` in step with ci.yml.
       - uses: Hawkynt/RepositoryTemplate/repo-readme@v1
         with:
-          gui: false
+          gui: true
 
   # A run the train dispatched with GITHUB_TOKEN fires no workflow_run event, so this job has to
   # wake the train when the run is done. A workflow_dispatch is the one event GITHUB_TOKEN may start.

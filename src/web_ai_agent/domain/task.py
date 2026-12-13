@@ -118,6 +118,8 @@ class Task:
 
     # Result
     pr: str | None = None
+    pr_draft: bool | None = None
+    checks: tuple[int, int, int] = (0, 0, 0)  # passed, pending, failed at the last review
     question: str | None = None
     pending_answer: str | None = None
     findings: tuple[str, ...] = ()
@@ -175,5 +177,6 @@ class Task:
         d["history"] = tuple(Event(**e) for e in d.get("history", ()))
         for key in ("findings", "notes"):
             d[key] = tuple(d.get(key, ()))
+        d["checks"] = tuple(d.get("checks", (0, 0, 0)))
         known = Task.__dataclass_fields__
         return Task(**{k: v for k, v in d.items() if k in known})
