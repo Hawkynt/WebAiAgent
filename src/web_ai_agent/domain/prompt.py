@@ -82,8 +82,13 @@ to-do, then a space; one concern a commit; no prose paragraphs in commit message
 mention of an assistant in branch names, commits, code, the pull request title or body.
 - Open the pull request as a draft. Its body {link} and lists what was done as short lines with \
 the same prefixes.
-- You cannot run the build here: still write the tests, and check the pull request's CI checks \
-through the connector after pushing; fix what fails.
+
+Your connector's limits are known and permitted, and this overrides only the signing and \
+local-validation rules of the repository's guides: your commits cannot be signed, and you cannot \
+build or run tests here. Commit through the connector anyway; still write the tests, and validate \
+through the pull request's CI after each push, fixing what fails. The pull request stays a draft: \
+end its body with a short list of what could not be verified, so maintainers can test and finish it. \
+Do not ask about signing or local validation.
 
 Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
 impossible, do not guess: ask one concrete question with options and your recommendation.

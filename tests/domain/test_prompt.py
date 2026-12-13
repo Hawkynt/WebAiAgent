@@ -93,3 +93,15 @@ def test_the_owners_answer_is_sent_verbatim() -> None:
     assert answer_message("Take option B.\nKeep it small.").startswith(
         "Take option B.\nKeep it small."
     )
+
+
+def test_the_connectors_limits_are_permitted_and_the_pull_request_stays_a_draft() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "cannot be signed" in p
+    assert "pull request's CI" in p
+    assert "stays a draft" in p
+    assert "could not be verified" in p
+
+
+def test_the_permission_comes_after_the_repository_rules_and_before_the_report() -> None:
+    order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "WEBAIAGENT-REPORT")

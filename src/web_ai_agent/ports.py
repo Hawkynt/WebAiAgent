@@ -28,6 +28,9 @@ class Chat(Protocol):
     def open(self, url: str | None, say: str) -> int:
         """Open a new chat (or the given URL) in a new tab; wait for its composer; the tab id."""
 
+    def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
+        """Pick the provider's model and thinking effort; None keeps the current choice."""
+
     def attach_connector(self, tab: int, say: str) -> None:
         """Attach the GitHub connector to the message being written."""
 

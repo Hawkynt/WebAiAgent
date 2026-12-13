@@ -159,6 +159,7 @@ class Supervisor:
                 chat.close(t.tab, self._say(t, "close the old tab"))
         tab = chat.open(t.chat_url, self._say(t, "open a new chat"))
         t = replace(t, tab=tab, session_url=None)
+        chat.choose(tab, t.model, t.thinking, self._say(t, "choose the model and thinking"))
         chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
         return t.moved(TaskState.PROMPTING, "chat open, connector attached", now)
 
@@ -268,4 +269,6 @@ class Supervisor:
         if t.tab is not None:
             with contextlib.suppress(Exception):
                 self.chat_for(t).close(t.tab, self._say(t, "done, close the tab"))
-        return replace(t.moved(TaskState.DONE, f"pull request ready: {t.pr}", now), tab=None)
+        ready = t.ready_when_done or not facts.is_draft
+        what = "marked ready" if ready else "draft reviewed, left for maintainers"
+        return replace(t.moved(TaskState.DONE, f"{what}: {pr}", now), tab=None)

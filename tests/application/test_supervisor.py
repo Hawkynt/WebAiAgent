@@ -173,3 +173,11 @@ def test_a_missing_connector_fails_the_task_after_the_recoveries() -> None:
     t = store.load("t000012")
     assert t.state is TaskState.FAILED
     assert "connector" in t.reason
+
+
+def test_a_named_model_and_thinking_are_chosen_before_the_connector_is_attached() -> None:
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, None, 3, task(model="GPT-6", thinking="medium"))
+    sup.run()
+    assert "choose 100 GPT-6 medium" in chat.events
+    assert store.load("t000012").state is TaskState.DONE
