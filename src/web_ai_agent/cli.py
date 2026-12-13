@@ -54,6 +54,13 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--thinking", help="thinking effort as the provider names it: instant, medium, high"
     )
+    p.add_argument("--project", help="open the chats in this ChatGPT project (its sidebar name)")
+    p.add_argument(
+        "--cleanup",
+        choices=("keep", "archive", "delete"),
+        default="keep",
+        help="what becomes of a done task's chat (default keep; failed tasks keep theirs)",
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -137,6 +144,8 @@ def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
         commit_style=args.commit_style,
         model=args.model,
         thinking=args.thinking,
+        project=args.project,
+        cleanup=args.cleanup,
     )
 
 

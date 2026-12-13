@@ -48,6 +48,13 @@ owner has that browser's port switched on.
 - **S3.3a** A task may name the provider's **model** (`--model`, its name as the provider shows it,
   e.g. `GPT-6.2`) and **thinking** effort (`--thinking`: `instant`, `medium`, `high`). Unnamed, the
   provider's current choice stays.
+- **S3.3b** A task may name a ChatGPT **project** (`--project`, its name as the sidebar shows it); its
+  chat is opened in that project. Unnamed, chats open outside any project. A project that is not
+  found fails the opening loudly ("project <x> not found").
+- **S3.3c** A task says what becomes of its chat once it is `done` (`--cleanup`): `keep` (default),
+  `archive` (gone from the recent list, kept in the archive) or `delete`. A `failed` task always keeps
+  its chat, so it can be looked into. A cleanup that does not work is recorded as a note; the task
+  stays `done`.
 - **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
   and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
@@ -248,6 +255,23 @@ Every later message first empties the composer in a step of its own (`type` with
 chatgpt.com empties the editor **and drops the value**, seen 2026-12-13), then types without `clear`.
 Text that did not arrive fails with "could not enter the text into the composer".
 
+### 6.5 Projects and the chat menu (ChatGPT)
+
+Seen on chatgpt.com 2026-12-13.
+
+- Every project in the sidebar has a button `button[aria-label="New chat in <project>"]`, present in
+  the page even while the sidebar is collapsed. Clicking it opens `/g/g-p-<id>-<slug>/project`, whose
+  composer is labelled `New chat in <project>`; its chats live under `/g/g-p-…/c/<id>`.
+- A conversation's menu opens from `header button[data-chat-title-menu="true"]` with `Enter` (a plain
+  click does not open the Radix menu). Its `[role="menuitem"]` children carry no names: they are read
+  by position (`:nth-of-type(k)`, with gaps, since one item is a link) and matched by their first
+  line: `Rename`, `Pin`, `Lock`, `Share`, `Archive`, `Delete`, …; an item is chosen with `Enter`.
+- `Archive` acts at once and the tab goes to `https://chatgpt.com/`.
+- `Delete` opens `div[role="dialog"][data-state="open"]` with a form: a checkbox (also delete files,
+  checked), `Cancel`, `Delete chat`. The buttons carry no names: the second
+  `form button:not([role])` is clicked only after its text reads `Delete chat`; the tab then goes to
+  `https://chatgpt.com/`.
+
 ### 6.4 Model and thinking (ChatGPT)
 
 Seen on chatgpt.com 2026-12-13. The picker is `button[data-composer-navigation-target="reasoning"]`;
@@ -293,7 +317,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 
 | Command | Behaviour |
 | --- | --- |
-| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T]` | create the tasks and supervise until all are settled |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
 | `webaiagent ui [--port P] [--bridge-port B] [--parallel N] [--open] [--demo]` | the local page and, while it runs, the supervisor (§9) |

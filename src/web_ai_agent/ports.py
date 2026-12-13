@@ -29,6 +29,12 @@ class Chat(Protocol):
     def open(self, url: str | None, say: str) -> int:
         """Open a new chat (or the given URL) in a new tab; wait for its composer; the tab id."""
 
+    def enter_project(self, tab: int, project: str, say: str) -> None:
+        """Start the chat in the provider's project of that name (S3.3b)."""
+
+    def remove(self, tab: int, how: str, say: str) -> None:
+        """Archive or delete the conversation in `tab` (S3.3c)."""
+
     def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
         """Pick the provider's model and thinking effort; None keeps the current choice."""
 

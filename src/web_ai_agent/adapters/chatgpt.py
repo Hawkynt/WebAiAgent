@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 from ..domain.supervision import Look, Observation
@@ -40,6 +40,11 @@ SELECTORS = {
     "model_list": '[role="menu"] [data-model-picker-view-toggle]',
     "model_item": '[role="menu"] [data-model-picker-list] > '
     '[role="menuitemradio"]:nth-of-type({k})',
+    "chat_menu": 'header button[data-chat-title-menu="true"]',
+    "chat_menu_item": '[role="menu"] > [role="menuitem"]:nth-of-type({k})',
+    "delete_dialog": 'div[role="dialog"][data-state="open"] form',
+    "delete_confirm": 'div[role="dialog"][data-state="open"] form '
+    "button:not([role]):nth-of-type(2)",
     "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
 }
 
@@ -95,9 +100,15 @@ def answer_id(final: dict[str, Any] | None, turn: dict[str, Any] | None) -> str:
 class ChatGpt:
     """The `Chat` port for chatgpt.com."""
 
-    def __init__(self, bridge: CommandRunner, new_chat_url: str = NEW_CHAT_URL) -> None:
+    def __init__(
+        self,
+        bridge: CommandRunner,
+        new_chat_url: str = NEW_CHAT_URL,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.bridge = bridge
         self.new_chat_url = new_chat_url
+        self.sleep = sleep
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -275,6 +286,53 @@ class ChatGpt:
 
     def reopen(self, url: str, say: str) -> int:
         return self.open(url, say)
+
+    def enter_project(self, tab: int, project: str, say: str) -> None:
+        """Start the chat inside a ChatGPT project (SPEC §6.5)."""
+        quoted = project.replace("\\", "\\\\").replace('"', '\\"')
+        try:
+            self.bridge.cmd(
+                "click", tab=tab, selector=f'button[aria-label="New chat in {quoted}"]', say=say
+            )
+        except ChatError as e:
+            raise ChatError(f"project {project} not found") from e
+        if not self._url_becomes(tab, lambda u: "/g/g-p-" in u):
+            raise ChatError(f"project {project} did not open")
+        self._wait(tab, "composer", 30000, say)
+
+    def remove(self, tab: int, how: str, say: str) -> None:
+        """Archive or delete the conversation shown in `tab` (SPEC §6.5, S3.3c)."""
+        self._chat_menu_item(tab, "Archive" if how == "archive" else "Delete", say)
+        if how == "delete":
+            try:
+                self._wait(tab, "delete_dialog", 5000, say)
+            except ChatError as e:
+                raise ChatError("the delete confirmation did not open") from e
+            label = self._text(tab, SELECTORS["delete_confirm"], say).strip()
+            if label != "Delete chat":
+                raise ChatError(f"the confirmation button reads {label!r}, not 'Delete chat'")
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["delete_confirm"], say=say)
+        if not self._url_becomes(tab, lambda u: "/c/" not in u):
+            raise ChatError(f"the chat was not {how}d")
+
+    def _chat_menu_item(self, tab: int, name: str, say: str) -> None:
+        self.bridge.cmd("press", tab=tab, selector=SELECTORS["chat_menu"], key="Enter", say=say)
+        self.sleep(0.5)
+        for k in range(1, 16):
+            item = SELECTORS["chat_menu_item"].format(k=k)
+            text = self._text(tab, item, say)
+            if text.strip().splitlines()[:1] == [name]:
+                self.bridge.cmd("press", tab=tab, selector=item, key="Enter", say=say)
+                return
+        self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+        raise ChatError(f"{name} not in the chat menu")
+
+    def _url_becomes(self, tab: int, good: Callable[[str], bool], seconds: float = 10) -> bool:
+        for _ in range(int(seconds * 2)):
+            if good(self._url(tab)):
+                return True
+            self.sleep(0.5)
+        return good(self._url(tab))
 
     def close(self, tab: int, say: str) -> None:
         self.bridge.cmd("close", tab=tab, say=say)

@@ -176,9 +176,26 @@ class Supervisor:
                 chat.close(t.tab, self._say(t, "close the old tab"))
         tab = chat.open(t.chat_url, self._say(t, "open a new chat"))
         t = replace(t, tab=tab, session_url=None)
+        if t.project:
+            chat.enter_project(tab, t.project, self._say(t, f"open project {t.project}"))
         chat.choose(tab, t.model, t.thinking, self._say(t, "choose the model and thinking"))
         chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
         return t.moved(TaskState.PROMPTING, "chat open, connector attached", now)
+
+    def _clean_up(self, t: Task) -> Task:
+        """Archive or delete the done task's chat if asked to (S3.3c), then close its tab."""
+        tab = t.tab
+        if tab is None:
+            return t
+        chat = self.chat_for(t)
+        if t.cleanup in ("archive", "delete"):
+            try:
+                chat.remove(tab, t.cleanup, self._say(t, f"done, {t.cleanup} the chat"))
+            except Exception as e:  # a chat left over is not worth failing a done task
+                t = replace(t, notes=(*t.notes, f"chat not {t.cleanup}d: {e}"))
+        with contextlib.suppress(Exception):
+            chat.close(tab, self._say(t, "done, close the tab"))
+        return t
 
     def _send_follow_up(self, t: Task, text: str, now: float, why: str) -> Task:
         chat = self.chat_for(t)
@@ -289,9 +306,7 @@ class Supervisor:
                 return replace(t, backoff_until=now + self.limits.review_poll)
         if t.ready_when_done and facts.is_draft:
             self.github.mark_ready(pr)
-        if t.tab is not None:
-            with contextlib.suppress(Exception):
-                self.chat_for(t).close(t.tab, self._say(t, "done, close the tab"))
+        t = self._clean_up(t)
         ready = t.ready_when_done or not facts.is_draft
         what = "marked ready" if ready else "draft reviewed, left for maintainers"
         return replace(t.moved(TaskState.DONE, f"{what}: {pr}", now), tab=None)

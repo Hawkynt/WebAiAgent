@@ -206,3 +206,46 @@ def test_a_watching_supervisor_stops_when_asked() -> None:
     sup, _, _ = make(FakeChat(always_pr), None, 3)
     sup.post(sup.stop)
     sup.run(watch=True)  # returns instead of watching forever
+
+
+def test_a_named_project_is_entered_before_model_and_connector_S3_3b() -> None:
+    chat = FakeChat(always_pr)
+    sup, _, _ = make(chat, None, 3, task(project="AI Experiments", model="GPT-6"))
+    sup.run()
+    first = [e for e in chat.events if e.startswith(("project", "choose"))]
+    assert first[:2] == ["project 100 AI Experiments", "choose 100 GPT-6 None"]
+
+
+def test_a_done_chat_is_deleted_before_its_tab_closes_S3_3c() -> None:
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, None, 3, task(cleanup="delete"))
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE
+    tail = [e for e in chat.events if e.startswith(("delete", "close"))]
+    assert tail == ["delete 100", "close 100"]
+
+
+def test_a_chat_is_kept_by_default_S3_3c() -> None:
+    chat = FakeChat(always_pr)
+    sup, _, _ = make(chat, None, 3, task())
+    sup.run()
+    assert not [e for e in chat.events if e.startswith(("delete", "archive"))]
+
+
+def test_a_cleanup_that_fails_is_a_note_and_the_task_stays_done_S3_3c() -> None:
+    chat = FakeChat(always_pr)
+    chat.fail_remove = True
+    sup, store, _ = make(chat, None, 3, task(cleanup="archive"))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    assert any("not archived" in n for n in t.notes)
+
+
+def test_a_failed_task_keeps_its_chat_S3_3c() -> None:
+    chat = FakeChat(always_pr)
+    chat.fail_attach = True
+    sup, store, _ = make(chat, None, 3, task(cleanup="delete"))
+    sup.run()
+    assert store.load("t000012").state is TaskState.FAILED
+    assert not [e for e in chat.events if e.startswith("delete")]

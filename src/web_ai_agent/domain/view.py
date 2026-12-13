@@ -108,6 +108,8 @@ def task_row(task: Task, now: float) -> dict[str, Any]:
         "chat": task.session_url,
         "model": task.model,
         "thinking": task.thinking,
+        "project": task.project,
+        "cleanup": task.cleanup,
         "created_at": task.created_at,
         "actions": actions(task),
     }

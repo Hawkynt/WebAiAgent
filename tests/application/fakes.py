@@ -73,6 +73,7 @@ class FakeChat:
         self.signed_out = False
         self.fail_attach = False
         self.events: list[str] = []
+        self.fail_remove = False
 
     # test controls
     def close_tab(self, tab: int) -> None:
@@ -130,7 +131,16 @@ class FakeChat:
         pass
 
     def close(self, tab: int, say: str) -> None:
+        self.events.append(f"close {tab}")
         self.tabs.pop(tab, None)
+
+    def enter_project(self, tab: int, project: str, say: str) -> None:
+        self.events.append(f"project {tab} {project}")
+
+    def remove(self, tab: int, how: str, say: str) -> None:
+        if self.fail_remove:
+            raise ChatError("Delete not in the chat menu")
+        self.events.append(f"{how} {tab}")
 
     def _session(self, tab: int) -> Session:
         if tab not in self.tabs:

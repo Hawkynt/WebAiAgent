@@ -8,6 +8,14 @@ from typing import Any
 from ..domain.task import Delivery, Task, new_task_id
 from ..ports import GitHub
 
+CLEANUPS = ("keep", "archive", "delete")
+
+
+def _cleanup(value: str | None) -> str:
+    if value and value not in CLEANUPS:
+        raise ValueError(f"cleanup is one of {', '.join(CLEANUPS)}, not {value}")
+    return value or "keep"
+
 
 @dataclass(frozen=True)
 class WorkOptions:
@@ -19,6 +27,8 @@ class WorkOptions:
     commit_style: str = "house"
     model: str | None = None
     thinking: str | None = None
+    project: str | None = None
+    cleanup: str = "keep"
 
     @staticmethod
     def from_json(data: dict[str, Any]) -> WorkOptions:
@@ -36,6 +46,8 @@ class WorkOptions:
             commit_style=text("commit_style") or "house",
             model=text("model"),
             thinking=thinking.lower() if thinking else None,
+            project=text("project"),
+            cleanup=_cleanup(text("cleanup")),
         )
 
 
@@ -61,6 +73,8 @@ class TaskFactory:
             commit_style=options.commit_style,
             model=options.model,
             thinking=options.thinking,
+            project=options.project,
+            cleanup=options.cleanup,
             **kw,
         )
 

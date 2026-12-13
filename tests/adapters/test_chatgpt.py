@@ -275,3 +275,116 @@ def test_choosing_nothing_touches_nothing() -> None:
     picker = Picker()
     ChatGpt(picker).choose(9, None, None, "s")
     assert picker.calls == []
+
+
+class ChatPage(Script):
+    """A conversation on chatgpt.com 2026-12-13: its title menu, the delete dialog, projects."""
+
+    def __init__(self, projects: tuple[str, ...] = ("AI Experiments",)) -> None:
+        super().__init__({})
+        self.MENU = {
+            1: "Rename\nR",
+            2: "Pin\nP",
+            3: "Lock",
+            4: "Share",
+            5: "Archive\nA",
+            6: "Delete",
+        }
+        self.url = "https://chatgpt.com/c/abc"
+        self.menu_open = False
+        self.dialog_open = False
+        self.projects = projects
+
+    def cmd(self, name: str, **args: Any) -> dict[str, Any]:
+        self.calls.append((name, args))
+        sel = str(args.get("selector") or "")
+        if name == "tabs":
+            return {"tabs": [{"id": 9, "url": self.url}]}
+        if name == "press" and sel == SELECTORS["chat_menu"]:
+            self.menu_open = True
+            return {"ok": True}
+        if "menuitem" in sel:
+            k = next((k for k in self.MENU if sel == SELECTORS["chat_menu_item"].format(k=k)), 0)
+            if not self.menu_open or not k:
+                raise ChatError(f"not found: {sel}")
+            if name == "text":
+                return {"value": self.MENU[k]}
+            if name == "press":
+                self.menu_open = False
+                if self.MENU[k].startswith("Archive"):
+                    self.url = "https://chatgpt.com/"
+                else:
+                    self.dialog_open = True
+            return {"ok": True}
+        if sel == SELECTORS["delete_confirm"]:
+            if not self.dialog_open:
+                raise ChatError(f"not found: {sel}")
+            if name == "text":
+                return {"value": "Delete chat"}
+            if name == "click":
+                self.dialog_open, self.url = False, "https://chatgpt.com/"
+            return {"ok": True}
+        if name == "wait" and sel == SELECTORS["delete_dialog"] and not self.dialog_open:
+            raise ChatError("timeout")
+        if name == "click" and sel.startswith('button[aria-label="New chat in '):
+            label = sel.split('"')[1].removeprefix("New chat in ")
+            if label not in self.projects:
+                raise ChatError(f"not found: {sel}")
+            self.url = "https://chatgpt.com/g/g-p-683576b85d30-ai-experiments/project"
+        return {"ok": True}
+
+
+def test_archiving_picks_the_menu_item_by_its_name_S6_5() -> None:
+    chat = ChatPage()
+    ChatGpt(chat, sleep=lambda s: None).remove(9, "archive", "s")
+    assert chat.url == "https://chatgpt.com/"
+    pressed = [a["selector"] for n, a in chat.calls if n == "press"]
+    assert pressed == [SELECTORS["chat_menu"], SELECTORS["chat_menu_item"].format(k=5)]
+
+
+def test_deleting_confirms_only_the_button_that_reads_delete_chat_S6_5() -> None:
+    chat = ChatPage()
+    ChatGpt(chat, sleep=lambda s: None).remove(9, "delete", "s")
+    assert chat.url == "https://chatgpt.com/"
+    assert ("click", {"tab": 9, "selector": SELECTORS["delete_confirm"], "say": "s"}) in chat.calls
+
+
+def test_a_confirm_button_with_other_text_is_not_clicked_S6_5() -> None:
+    chat = ChatPage()
+    real = chat.cmd
+
+    def odd(name: str, **args: Any) -> dict[str, Any]:
+        if name == "text" and args.get("selector") == SELECTORS["delete_confirm"]:
+            return {"value": "Cancel"}
+        return real(name, **args)
+
+    chat.cmd = odd  # type: ignore[method-assign]
+    with pytest.raises(ChatError, match="Delete chat"):
+        ChatGpt(chat, sleep=lambda s: None).remove(9, "delete", "s")
+    assert chat.url == "https://chatgpt.com/c/abc"
+
+
+def test_a_missing_menu_item_fails_loudly() -> None:
+    chat = ChatPage()
+    chat.MENU = {1: "Rename"}
+    with pytest.raises(ChatError, match="Archive not in the chat menu"):
+        ChatGpt(chat, sleep=lambda s: None).remove(9, "archive", "s")
+
+
+def test_a_chat_opens_in_the_named_project_S3_3b() -> None:
+    chat = ChatPage()
+    ChatGpt(chat, sleep=lambda s: None).enter_project(9, "AI Experiments", "s")
+    assert "/g/g-p-" in chat.url
+
+
+def test_an_unknown_project_fails_loudly_S3_3b() -> None:
+    with pytest.raises(ChatError, match="project Nope not found"):
+        ChatGpt(ChatPage(), sleep=lambda s: None).enter_project(9, "Nope", "s")
+
+
+def test_quotes_in_a_project_name_cannot_break_the_selector() -> None:
+    chat = ChatPage(projects=('Say "hi"',))
+    with pytest.raises(ChatError):
+        ChatGpt(chat, sleep=lambda s: None).enter_project(9, 'Say "hi"', "s")
+    clicked = [a["selector"] for n, a in chat.calls if n == "click"]
+    assert clicked == ['button[aria-label="New chat in Say \\"hi\\""]']

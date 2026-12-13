@@ -89,6 +89,8 @@ class Task:
     chat_url: str | None = None
     model: str | None = None
     thinking: str | None = None
+    project: str | None = None  # S3.3b
+    cleanup: str = "keep"  # S3.3c: keep | archive | delete
     ready_when_done: bool = False
     commit_style: str = "house"
 

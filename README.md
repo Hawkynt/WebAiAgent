@@ -62,6 +62,9 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
   lists what could not be verified.
 - **Model and thinking** — `--model GPT-6.2 --thinking high` picks them in ChatGPT's own picker per
   task.
+- **Projects and a tidy history** — `--project "My project"` opens the chats in a ChatGPT project;
+  `--cleanup archive|delete` removes a done task's chat from the recent list (a failed one stays, to
+  be looked into).
 - **Many at once** — `--parallel N` chats side by side, the rest queued.
 - **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
   messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser

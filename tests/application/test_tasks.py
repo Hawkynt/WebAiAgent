@@ -42,3 +42,15 @@ def test_a_text_issue_takes_its_first_line_as_title_or_is_filed_S3_4() -> None:
 def test_options_from_the_page_are_trimmed_and_empty_ones_dropped() -> None:
     o = WorkOptions.from_json({"browser": " vivaldi ", "model": "", "thinking": "High", "fork": 1})
     assert (o.browser, o.model, o.thinking, o.fork) == ("vivaldi", None, "high", True)
+
+
+def test_project_and_cleanup_come_from_the_page_and_a_bad_cleanup_is_refused() -> None:
+    import pytest
+
+    o = WorkOptions.from_json({"project": " AI Experiments ", "cleanup": "delete"})
+    assert (o.project, o.cleanup) == ("AI Experiments", "delete")
+    assert WorkOptions.from_json({}).cleanup == "keep"
+    with pytest.raises(ValueError, match="cleanup"):
+        WorkOptions.from_json({"cleanup": "shred"})
+    t = factory().for_issue("octo/widgets", 5, o)
+    assert (t.project, t.cleanup) == ("AI Experiments", "delete")

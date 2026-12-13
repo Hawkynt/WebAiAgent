@@ -155,6 +155,13 @@
       <select id="opt-thinking"><option value="">keep ChatGPT's choice</option>
         <option value="instant">Instant</option><option value="medium">Medium</option>
         <option value="high">High</option></select>
+      <label for="opt-project">Project</label>
+      <input type="text" id="opt-project" list="projects" placeholder="no project" title="A ChatGPT project, by its name in the sidebar">
+      <datalist id="projects"></datalist>
+      <label for="opt-cleanup">When done</label>
+      <select id="opt-cleanup" title="What becomes of a done task's chat; failed tasks always keep theirs">
+        <option value="keep">keep the chat</option><option value="archive">archive the chat</option>
+        <option value="delete">delete the chat</option></select>
       <label>Delivery</label>
       <div><label><input type="checkbox" id="opt-fork"> from my fork</label>
         &nbsp;<label title="Mark the pull request ready once its review is clean"><input type="checkbox" id="opt-ready"> mark ready</label></div>
@@ -365,7 +372,13 @@ $("work").addEventListener("click", async () => {
   const options = {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
+    project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value,
   };
+  if (options.project) {
+    const seen = JSON.parse(localStorage.getItem("projects") || "[]").filter((p) => p !== options.project);
+    localStorage.setItem("projects", JSON.stringify([options.project, ...seen].slice(0, 12)));
+    restoreProjects();
+  }
   localStorage.setItem("options", JSON.stringify(options));
   $("work").disabled = true;
   try {
@@ -379,12 +392,19 @@ $("work").addEventListener("click", async () => {
   } catch (err) { toast(err.message); }
   renderBasket();
 });
+function restoreProjects() {
+  $("projects").replaceChildren(...JSON.parse(localStorage.getItem("projects") || "[]")
+    .map((p) => el("option", { value: p })));
+}
 (function restoreOptions() {
   const o = JSON.parse(localStorage.getItem("options") || "{}");
   $("opt-model").value = o.model || "";
   $("opt-thinking").value = o.thinking || "";
   $("opt-fork").checked = !!o.fork;
   $("opt-ready").checked = !!o.ready;
+  $("opt-project").value = o.project || "";
+  $("opt-cleanup").value = o.cleanup || "keep";
+  restoreProjects();
 })();
 
 // -- tasks grid -----------------------------------------------------------------------------
@@ -418,7 +438,8 @@ function renderGrid() {
     th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.key === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : "");
   $("grid").tBodies[0].replaceChildren(...tasks.map((t) => {
     const colour = "var(--s-" + t.colour + ")";
-    const settings = [t.model, t.thinking].filter(Boolean).join(" · ");
+    const settings = [t.project && "project " + t.project, t.model, t.thinking,
+                      t.cleanup !== "keep" && t.cleanup + " when done"].filter(Boolean).join(" · ");
     return el("tr", { style: "background:" + colour, "data-id": t.id },
       el("td", { class: "state", title: t.state + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
