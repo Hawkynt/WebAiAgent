@@ -1,0 +1,271 @@
+"""The supervisor (SPEC §5.1): many tasks at once, one step each per tick, none blocking another."""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Callable
+from dataclasses import replace
+
+from ..domain.prompt import answer_message, nudge_message, review_message, work_prompt
+from ..domain.review import review
+from ..domain.supervision import Act, Decision, Limits, Observation, after_answer, decide
+from ..domain.task import Task, TaskState
+from ..ports import BridgeUnreachable, Chat, Clock, GitHub, Store, TabMissing
+
+TICK_SECONDS = 8.0
+
+
+class Supervisor:
+    def __init__(
+        self,
+        store: Store,
+        chat_for: Callable[[Task], Chat],
+        github: GitHub,
+        clock: Clock,
+        limits: Limits | None = None,
+        parallel: int = 3,
+        log: Callable[[str], None] = print,
+        tick_seconds: float = TICK_SECONDS,
+    ) -> None:
+        self.store = store
+        self.chat_for = chat_for
+        self.github = github
+        self.clock = clock
+        self.limits = limits or Limits()
+        self.parallel = parallel
+        self.log = log
+        self.tick_seconds = tick_seconds
+        self.only: set[str] | None = None
+
+    # -- the loop -----------------------------------------------------------------------------
+
+    def _tasks(self) -> list[Task]:
+        return [t for t in self.store.all() if self.only is None or t.id in self.only]
+
+    @staticmethod
+    def _alive(t: Task) -> bool:
+        """Keeps `run` going (S5.3): queued, running, waiting for a pending answer to be sent,
+        or paused with a time to resume."""
+        return (
+            t.state is TaskState.QUEUED
+            or t.state.running
+            or (t.state is TaskState.NEEDS_INPUT and t.pending_answer is not None)
+            or (t.state is TaskState.PAUSED and t.paused_until is not None)
+        )
+
+    def run(self, only: set[str] | None = None, watch: bool = False) -> list[Task]:
+        self.only = only
+        while True:
+            self.tick()
+            tasks = self._tasks()
+            if not watch and not any(self._alive(t) for t in tasks):
+                return tasks
+            self.clock.sleep(self.tick_seconds)
+
+    def tick(self) -> None:
+        tasks = self._tasks()
+        running = sum(t.state.running for t in tasks)
+        for t in tasks:
+            if t.state is TaskState.QUEUED and running < self.parallel:
+                self._save(t.moved(TaskState.OPENING, "started", self.clock.now()))
+                running += 1
+        for t in self._tasks():
+            if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
+                self._save(self._step(t))
+
+    def resume_paused(self, only: set[str] | None = None) -> None:
+        """Lift every pause (S5.9: after the owner signed in again)."""
+        now = self.clock.now()
+        for t in self.store.all():
+            if t.state is TaskState.PAUSED and (only is None or t.id in only):
+                self._save(
+                    replace(
+                        t.moved(t.paused_from or TaskState.WORKING, "resumed", now),
+                        paused_from=None,
+                        paused_until=None,
+                    )
+                )
+
+    def _save(self, t: Task) -> None:
+        old = None
+        with contextlib.suppress(KeyError):
+            old = self.store.load(t.id)
+        if old != t:
+            if old is None or old.state is not t.state:
+                self.log(f"[{t.id} {t.label}] {t.state.value}: {t.reason}")
+            self.store.save(t)
+
+    # -- one step -----------------------------------------------------------------------------
+
+    def _say(self, t: Task, what: str) -> str:
+        return f"WebAiAgent {t.id} ({t.label}): {what}"
+
+    def _step(self, t: Task) -> Task:
+        now = self.clock.now()
+        if t.backoff_until and now < t.backoff_until:
+            return t
+        try:
+            return self._advance(t, now)
+        except BridgeUnreachable as e:
+            backoff = min(
+                self.limits.backoff_max, t.backoff * 2 if t.backoff else self.limits.backoff_start
+            )
+            return replace(t, backoff=backoff, backoff_until=now + backoff, reason=str(e))
+        except TabMissing:
+            if t.state in (TaskState.OPENING, TaskState.PROMPTING):
+                return replace(t.moved(TaskState.OPENING, "tab lost while opening", now), tab=None)
+            return t
+        except Exception as e:  # S5.2: a failure in one task never stops another
+            if t.recoveries >= self.limits.max_recoveries:
+                return t.moved(TaskState.FAILED, f"{type(e).__name__}: {e}", now)
+            backoff = self.limits.backoff_start * (2**t.recoveries)
+            return replace(
+                t,
+                recoveries=t.recoveries + 1,
+                backoff_until=now + backoff,
+                reason=f"{type(e).__name__}: {e} (recovery {t.recoveries + 1})",
+            )
+
+    def _advance(self, t: Task, now: float) -> Task:
+        match t.state:
+            case TaskState.OPENING:
+                return self._open(t, now)
+            case TaskState.PROMPTING:
+                chat = self.chat_for(t)
+                assert t.tab is not None
+                prompt = work_prompt(t)
+                chat.send(t.tab, prompt, self._say(t, "send the work prompt"), clear=False)
+                return t.sent(prompt, "", now).moved(TaskState.WORKING, "work prompt sent", now)
+            case TaskState.WORKING:
+                return self._work(t, now)
+            case TaskState.REVIEWING:
+                return self._review(t, now)
+            case TaskState.NEEDS_INPUT if t.pending_answer is not None:
+                return self._send_follow_up(
+                    replace(t, pending_answer=None, question=None, nudges=0),
+                    answer_message(t.pending_answer),
+                    now,
+                    "owner answered",
+                )
+            case TaskState.PAUSED if t.paused_until is not None and now >= t.paused_until:
+                t = replace(t, paused_until=None, paused_from=None)
+                return self._send_follow_up(t, nudge_message(), now, "pause over")
+        return t
+
+    def _open(self, t: Task, now: float) -> Task:
+        chat = self.chat_for(t)
+        if t.tab is not None:
+            with contextlib.suppress(Exception):
+                chat.close(t.tab, self._say(t, "close the old tab"))
+        tab = chat.open(t.chat_url, self._say(t, "open a new chat"))
+        t = replace(t, tab=tab, session_url=None)
+        chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
+        return t.moved(TaskState.PROMPTING, "chat open, connector attached", now)
+
+    def _send_follow_up(self, t: Task, text: str, now: float, why: str) -> Task:
+        chat = self.chat_for(t)
+        if t.tab is None and t.session_url:
+            t = replace(t, tab=chat.reopen(t.session_url, self._say(t, "reopen the chat")))
+        if t.tab is None:
+            return t.moved(TaskState.OPENING, "no chat to continue: starting over", now)
+        o = chat.observe(t.tab, self._say(t, "look before writing"))
+        chat.send(t.tab, text, self._say(t, why))
+        return t.sent(text, o.answer_id, now).moved(TaskState.WORKING, why, now)
+
+    def _work(self, t: Task, now: float) -> Task:
+        chat = self.chat_for(t)
+        assert t.tab is not None
+        o = chat.observe(t.tab, self._say(t, "watch the answer"))
+        t, d = decide(t, o, now, self.limits)
+        return self._carry_out(t, d, o, now)
+
+    def _carry_out(self, t: Task, d: Decision, o: Observation, now: float) -> Task:
+        chat = self.chat_for(t)
+        tab = t.tab
+        assert tab is not None
+        match d.act:
+            case Act.WAIT:
+                return t
+            case Act.COMPLETE:
+                t, d2 = after_answer(t, d.answer, self.limits, now)
+                return self._carry_out(t, d2, o, now)
+            case Act.RESEND:
+                if not t.session_url:
+                    return t.moved(
+                        TaskState.OPENING, "message lost in a new chat: starting over", now
+                    )
+                chat.send(tab, t.last_message, self._say(t, "send again"))
+                return t.sent(t.last_message, o.answer_id, now, resend=True)
+            case Act.RETRY:
+                if chat.retry(tab, self._say(t, "retry the failed answer")):
+                    return t.sent(t.last_message, o.answer_id, now)
+                chat.send(tab, nudge_message(), self._say(t, "continue after an error"))
+                return t.sent(nudge_message(), o.answer_id, now)
+            case Act.NUDGE:
+                chat.send(tab, nudge_message(), self._say(t, d.reason))
+                return t.sent(nudge_message(), o.answer_id, now)
+            case Act.REOPEN:
+                assert d.url
+                return replace(t, tab=chat.reopen(d.url, self._say(t, "reopen the lost chat")))
+            case Act.RESTART:
+                return replace(t.moved(TaskState.OPENING, d.reason, now), tab=None)
+            case Act.RELOAD:
+                chat.reload(tab, self._say(t, d.reason))
+                return t
+            case Act.PAUSE:
+                return replace(
+                    t.moved(TaskState.PAUSED, d.reason, now),
+                    paused_from=t.state,
+                    paused_until=d.until,
+                )
+            case Act.PAUSE_PROVIDER:
+                self._pause_provider(t, d.reason, now)
+                return replace(t.moved(TaskState.PAUSED, d.reason, now), paused_from=t.state)
+            case Act.REVIEW:
+                return replace(t.moved(TaskState.REVIEWING, d.reason, now), review_started_at=now)
+            case Act.ASK:
+                return t.moved(TaskState.NEEDS_INPUT, d.reason, now)
+            case Act.FAIL:
+                return t.moved(TaskState.FAILED, d.reason, now)
+        raise AssertionError(d.act)  # pragma: no cover
+
+    def _pause_provider(self, origin: Task, reason: str, now: float) -> None:
+        for t in self.store.all():
+            same = t.provider == origin.provider and t.browser == origin.browser
+            if (
+                same
+                and t.id != origin.id
+                and not t.state.settled
+                and t.state is not TaskState.PAUSED
+            ):
+                self._save(replace(t.moved(TaskState.PAUSED, reason, now), paused_from=t.state))
+
+    def _review(self, t: Task, now: float) -> Task:
+        pr = t.pr
+        assert pr
+        facts = self.github.pull_request(pr)
+        if facts.state == "MERGED":
+            return t.moved(TaskState.DONE, "merged", now)
+        result = review(facts, t)
+        t = replace(t, findings=result.blocking, notes=result.notes)
+        if result.blocking:
+            if t.reviews >= self.limits.max_reviews:
+                q = "review findings remain:\n" + "\n".join(f"- {f}" for f in result.blocking)
+                return replace(t, question=q).moved(
+                    TaskState.NEEDS_INPUT, "review limit reached", now
+                )
+            t = replace(t, reviews=t.reviews + 1)
+            return self._send_follow_up(
+                t, review_message(result.blocking, pr), now, "review findings"
+            )
+        if result.pending:
+            if now - (t.review_started_at or now) > self.limits.review_max:
+                t = replace(t, notes=(*t.notes, "checks still pending after the review time"))
+            else:
+                return replace(t, backoff_until=now + self.limits.review_poll)
+        if t.ready_when_done and facts.is_draft:
+            self.github.mark_ready(pr)
+        if t.tab is not None:
+            with contextlib.suppress(Exception):
+                self.chat_for(t).close(t.tab, self._say(t, "done, close the tab"))
+        return replace(t.moved(TaskState.DONE, f"pull request ready: {t.pr}", now), tab=None)

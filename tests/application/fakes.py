@@ -1,0 +1,187 @@
+"""Fakes that behave like the outside world, for supervisor scenarios."""
+
+from __future__ import annotations
+
+import itertools
+import json
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+
+from web_ai_agent.domain.report import BEGIN, END
+from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
+from web_ai_agent.domain.supervision import Look, Observation
+from web_ai_agent.domain.task import Task
+from web_ai_agent.ports import ChatError, TabMissing
+
+
+def report(*lines: str) -> str:
+    """An answer ending in a JSON report, built from `key: value` strings; flattened like the
+    `innerText` of a chat answer that was not laid out."""
+    fields = dict(line.split(": ", 1) for line in lines)
+    return "ChatGPT said:Work done.jsonCopy code" + BEGIN + json.dumps(fields) + END
+
+
+def pr_report(n: int, repo: str = "octo/widgets") -> str:
+    return report("status: pr-opened", f"pr: https://github.com/{repo}/pull/{n}")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1_000_000.0
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+
+
+class MemoryStore:
+    def __init__(self) -> None:
+        self.tasks: dict[str, Task] = {}
+
+    def save(self, task: Task) -> None:
+        self.tasks[task.id] = task
+
+    def load(self, task_id: str) -> Task:
+        return self.tasks[task_id]
+
+    def all(self) -> Iterable[Task]:
+        return sorted(self.tasks.values(), key=lambda t: t.created_at)
+
+
+@dataclass
+class Session:
+    url: str
+    answers: list[tuple[str, str]] = field(default_factory=list)  # (id, text)
+    generating_ticks: int = 0
+    pending: str | None = None
+    sent: list[str] = field(default_factory=list)
+    connector: bool = False
+
+
+class FakeChat:
+    """A chat site: each sent message is answered by `respond` after a few generating ticks."""
+
+    def __init__(self, respond: Callable[[str, Session], str], generating_ticks: int = 2) -> None:
+        self.respond = respond
+        self.generating = generating_ticks
+        self.tabs: dict[int, Session] = {}
+        self.sessions: dict[str, Session] = {}
+        self.ids = itertools.count(100)
+        self.signed_out = False
+        self.fail_attach = False
+        self.events: list[str] = []
+
+    # test controls
+    def close_tab(self, tab: int) -> None:
+        del self.tabs[tab]
+
+    # the port
+    def open(self, url: str | None, say: str) -> int:
+        tab = next(self.ids)
+        if url and url in self.sessions:
+            self.tabs[tab] = self.sessions[url]
+        else:
+            self.tabs[tab] = Session(url="https://chat.example/")
+        self.events.append(f"open {tab} {url or 'new'}")
+        return tab
+
+    def reopen(self, url: str, say: str) -> int:
+        return self.open(url, say)
+
+    def attach_connector(self, tab: int, say: str) -> None:
+        if self.fail_attach:
+            raise ChatError("GitHub connector not found")
+        self._session(tab).connector = True
+
+    def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
+        s = self._session(tab)
+        if s.url == "https://chat.example/":
+            s.url = f"https://chat.example/c/{tab}"
+            self.sessions[s.url] = s
+        s.sent.append(text)
+        s.pending = text
+        s.generating_ticks = self.generating
+
+    def observe(self, tab: int, say: str) -> Observation:
+        if tab not in self.tabs:
+            return Observation(Look.TAB_MISSING)
+        if self.signed_out:
+            return Observation(Look.LOGGED_OUT)
+        s = self.tabs[tab]
+        if s.pending is not None:
+            if s.generating_ticks > 0:
+                s.generating_ticks -= 1
+                return Observation(Look.GENERATING, url=s.url)
+            s.answers.append((f"a{len(s.answers) + 1}-{tab}", self.respond(s.pending, s)))
+            s.pending = None
+        last = s.answers[-1] if s.answers else ("", "")
+        return Observation(Look.IDLE, answer_id=last[0], last_answer=last[1], url=s.url)
+
+    def retry(self, tab: int, say: str) -> bool:
+        return False
+
+    def reload(self, tab: int, say: str) -> None:
+        pass
+
+    def close(self, tab: int, say: str) -> None:
+        self.tabs.pop(tab, None)
+
+    def _session(self, tab: int) -> Session:
+        if tab not in self.tabs:
+            raise TabMissing(f"No tab with id: {tab}")
+        return self.tabs[tab]
+
+
+def good_pr(url: str, **kw: object) -> PullRequestFacts:
+    repo = url.split("github.com/")[1].split("/pull/")[0]
+    facts = PullRequestFacts(
+        url=url,
+        repo=repo,
+        state="OPEN",
+        is_draft=True,
+        base="main",
+        head_repo=repo,
+        head_branch="feature/x",
+        title="+ x",
+        body="Closes #12 Closes #13 Closes #14",
+        commits=(Commit("abc1234", "+ x", "+ x", False),),
+        files=("src/x.py", "tests/test_x.py"),
+        checks=(Check("CI", "pass"),),
+    )
+    from dataclasses import replace
+
+    return replace(facts, **kw)  # type: ignore[arg-type]
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.prs: dict[str, list[PullRequestFacts]] = {}
+        self.ready: list[str] = []
+        self.issues: dict[tuple[str, int], tuple[str, str]] = {}
+
+    def issue(self, repo: str, number: int) -> tuple[str, str]:
+        return self.issues.get((repo, number), (f"Issue {number}", "body"))
+
+    def default_branch(self, repo: str) -> str:
+        return "main"
+
+    def can_push(self, repo: str) -> bool:
+        return True
+
+    def ensure_fork(self, repo: str) -> str:
+        return "me/" + repo.split("/")[1]
+
+    def file_issue(self, repo: str, title: str, body: str) -> int:
+        return 99
+
+    def pull_request(self, url: str) -> PullRequestFacts:
+        seq = self.prs.get(url) or [good_pr(url)]
+        return seq.pop(0) if len(seq) > 1 else seq[0]
+
+    def mark_ready(self, url: str) -> None:
+        self.ready.append(url)
+
+    def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
+        return []

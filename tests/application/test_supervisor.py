@@ -1,0 +1,175 @@
+"""SPEC §5 — scenarios of the supervisor running tasks against fake chats and a fake GitHub."""
+
+from dataclasses import replace
+
+from tests.application.fakes import (
+    Clock,
+    FakeChat,
+    FakeGitHub,
+    MemoryStore,
+    Session,
+    good_pr,
+    pr_report,
+    report,
+)
+from web_ai_agent.application.supervisor import Supervisor
+from web_ai_agent.domain.review import Check
+from web_ai_agent.domain.supervision import Limits
+from web_ai_agent.domain.task import Task, TaskState
+
+
+def task(n: int = 12, **kw: object) -> Task:
+    return replace(Task(id=f"t{n:06d}", repo="octo/widgets", created_at=n, issue=n), **kw)  # type: ignore[arg-type]
+
+
+def make(chat: FakeChat, gh: FakeGitHub | None = None, parallel: int = 3, *tasks: Task):
+    store, clock = MemoryStore(), Clock()
+    for t in tasks:
+        store.save(t)
+    sup = Supervisor(
+        store, lambda _t: chat, gh or FakeGitHub(), clock, Limits(), parallel, log=lambda _m: None
+    )
+    return sup, store, clock
+
+
+def always_pr(text: str, s: Session) -> str:
+    return pr_report(7)
+
+
+def test_given_an_issue_when_run_then_a_chat_is_opened_prompted_and_the_pr_reviewed_to_done() -> (
+    None
+):
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert t.pr == "https://github.com/octo/widgets/pull/7"
+    session = chat.sessions[t.session_url or ""]
+    assert session.connector
+    assert "issue #12" in session.sent[0]
+    assert [e.state for e in t.history][:4] == ["opening", "prompting", "working", "reviewing"]
+
+
+def test_given_blocking_findings_then_they_go_back_into_the_same_chat() -> None:
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("lint", "fail"),)), good_pr(url)]
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, gh, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    sent = chat.sessions[t.session_url or ""].sent
+    assert len(sent) == 2
+    assert "lint" in sent[1]
+    assert t.reviews == 1
+
+
+def test_given_ready_then_the_draft_is_marked_ready() -> None:
+    gh = FakeGitHub()
+    sup, _store, _ = make(FakeChat(always_pr), gh, 3, task(ready_when_done=True))
+    sup.run()
+    assert gh.ready == ["https://github.com/octo/widgets/pull/7"]
+
+
+def test_given_pending_checks_then_the_review_waits_for_them() -> None:
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("CI", "pending"),))] * 3 + [good_pr(url)]
+    sup, store, _ = make(FakeChat(always_pr), gh, 3, task())
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE
+
+
+def test_given_a_lost_tab_mid_answer_then_the_session_is_reopened_and_finishes() -> None:
+    chat = FakeChat(always_pr, generating_ticks=4)
+    sup, store, _ = make(chat, None, 3, task())
+    for _ in range(4):
+        sup.tick()
+    t = store.load("t000012")
+    assert t.state is TaskState.WORKING and t.session_url
+    chat.close_tab(t.tab or 0)
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    assert any(e.startswith("open") and "/c/" in e for e in chat.events)
+
+
+def test_at_most_parallel_tasks_run_and_the_rest_wait_in_order() -> None:
+    chat = FakeChat(lambda text, s: pr_report(int(s.url.rsplit("/", 1)[1])), generating_ticks=3)
+    sup, store, _ = make(chat, None, 2, task(12), task(13), task(14))
+    sup.tick()
+    states = {t.id: t.state for t in store.all()}
+    assert states["t000014"] is TaskState.QUEUED
+    assert sum(s.running for s in states.values()) == 2
+    sup.run()
+    assert all(t.state is TaskState.DONE for t in store.all())
+
+
+def test_a_question_waits_for_the_owners_answer_and_then_goes_on() -> None:
+    answers = iter([report("status: needs-input", "question: A or B?"), pr_report(7)])
+    chat = FakeChat(lambda text, s: next(answers))
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.NEEDS_INPUT
+    assert t.question == "A or B?"
+    store.save(replace(t, pending_answer="B, please."))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    assert chat.sessions[t.session_url or ""].sent[1].startswith("B, please.")
+
+
+def test_a_chat_without_a_result_is_nudged() -> None:
+    answers = iter(["Let me look at the code first.", pr_report(7)])
+    chat = FakeChat(lambda text, s: next(answers))
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    assert "continue" in chat.sessions[t.session_url or ""].sent[1]
+
+
+def test_signed_out_pauses_every_task_of_that_chat() -> None:
+    chat = FakeChat(always_pr, generating_ticks=5)
+    sup, store, _ = make(chat, None, 3, task(12), task(13))
+    for _ in range(3):
+        sup.tick()
+    chat.signed_out = True
+    sup.run()
+    assert all(t.state is TaskState.PAUSED for t in store.all())
+    chat.signed_out = False
+    sup.resume_paused()
+    sup.run()
+    assert all(t.state is TaskState.DONE for t in store.all())
+
+
+def test_a_failing_task_does_not_stop_the_others() -> None:
+    chat = FakeChat(always_pr)
+    gh = FakeGitHub()
+    sup, store, _ = make(chat, gh, 3, task(12), task(13, repo="octo/broken"))
+
+    def broken(url: str):
+        if "broken" in url:
+            raise RuntimeError("gh exploded")
+        return good_pr(url)
+
+    gh.pull_request = broken  # type: ignore[method-assign]
+    chat.respond = lambda text, s: pr_report(
+        7, "octo/broken" if "octo/broken" in text else "octo/widgets"
+    )
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE
+    assert store.load("t000013").state is TaskState.FAILED
+
+
+def test_a_missing_connector_fails_the_task_after_the_recoveries() -> None:
+    chat = FakeChat(always_pr)
+    chat.fail_attach = True
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.FAILED
+    assert "connector" in t.reason
