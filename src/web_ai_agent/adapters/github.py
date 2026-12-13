@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from ..domain.issue import IssueSummary
 from ..domain.review import Check, Commit, PullRequestFacts
 
 Runner = Callable[[Sequence[str]], str]
@@ -134,24 +135,33 @@ class GhCli:
     def mark_ready(self, url: str) -> None:
         self.run(["pr", "ready", url])
 
-    def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
-        args = ["issue", "list", "-R", repo, "--state", "open", "--limit", "200"]
-        args += ["--json", "number,title"]
+    def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
+        """Open issues, oldest first, each marked when an open pull request references it."""
+        args = ["issue", "list", "-R", repo, "--state", "open", "--limit", "300"]
+        args += ["--json", "number,title,labels,url,createdAt"]
         if label:
             args += ["--label", label]
         issues = self._json(*args)
         pulls = self._json(
-            "pr",
-            "list",
-            "-R",
-            repo,
-            "--state",
-            "open",
-            "--limit",
-            "200",
-            "--json",
-            "number,body,closingIssuesReferences",
-        )
+            "pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+            "--json", "number,body,closingIssuesReferences",
+        )  # fmt: skip
         taken = referenced_issues(pulls)
-        free = sorted((int(i["number"]), str(i["title"])) for i in issues)
-        return [i for i in free if i[0] not in taken][:limit]
+        return sorted(
+            (
+                IssueSummary(
+                    number=int(i["number"]),
+                    title=str(i["title"]),
+                    labels=tuple(str(lb["name"]) for lb in i.get("labels", []) or []),
+                    url=str(i.get("url", "")),
+                    created_at=str(i.get("createdAt", "")),
+                    has_pr=int(i["number"]) in taken,
+                )
+                for i in issues
+            ),
+            key=lambda i: i.number,
+        )
+
+    def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
+        free = [i for i in self.issue_summaries(repo, label) if not i.has_pr]
+        return [(i.number, i.title) for i in free][:limit]

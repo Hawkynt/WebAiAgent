@@ -23,7 +23,7 @@
 > pull request against your house rules and sends the chat back until it passes. Several issues run
 > at once.
 
-![WebAiAgent](docs/hero.svg)
+![WebAiAgent's page: repositories, issues, basket and the task grid](screenshots/main.png)
 
 ## 🧭 Vision
 
@@ -45,6 +45,9 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 
 ## ✨ Features
 
+- **A page to steer it** — `webaiagent ui`: add repositories, pick issues into a basket, choose model
+  and thinking, press **Work**; a grid shows every task with its state emoji and colour, runtime,
+  pull request, checks and the chat, with the full status, question and findings as tooltips.
 - **Your session, your browser** — works through the ChatGPT account you are signed in to; every
   click shows in the tab's AiShell step log.
 - **Issue or text** — `owner/repo#12`, a repository's open backlog, or an issue written on the
@@ -89,14 +92,27 @@ uv tool install git+https://github.com/Hawkynt/WebAiAgent
 ## 🚀 Quick start
 
 ```bash
+webaiagent ui --open                               # the page on http://127.0.0.1:8766/
+webaiagent ui --demo --open                        # the same page on invented data
 webaiagent doctor                                  # bridge, browsers, gh
-webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi
+webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi --model GPT-6.2 --thinking high
 webaiagent issues owner/repo --label good-first-issue --limit 3 --parallel 3
 webaiagent run --repo owner/repo --text "Add a --json flag to the status command" --file-issue
 webaiagent status
 webaiagent answer t3f9a1c "Option B, keep the old flag as an alias."
 webaiagent resume
 ```
+
+## 🖼️ Screenshots
+
+Taken from `webaiagent ui --demo`.
+
+| | |
+| --- | --- |
+| ![Issues of a repository picked into the basket, with model and thinking chosen](screenshots/basket.png) | ![Answering a task's question from the grid](screenshots/answer.png) |
+| **Basket** — issues already in flight or with an open pull request are marked and cannot be picked twice. | **Answer** — a question from the chat, answered in place; the supervisor sends it into the same chat. |
+| ![The page in the dark theme](screenshots/dark.png) | |
+| **Dark theme** — follows the system setting. | |
 
 ## 🔄 How a task runs
 
@@ -126,6 +142,8 @@ that, not guesswork on the prose, decides the next step. The full behaviour is s
 - [x] **F0 Foundation** — task model, report, supervision rules, prompts and review as a pure domain;
   bridge client; ChatGPT adapter on selectors checked against chatgpt.com; `gh` adapter; supervisor
   with parallel tasks and recovery; JSON task store; CLI; CI.
+- [x] **F0.1 Page** — `webaiagent ui`: repositories, issues, basket, model and thinking, a live task
+  grid; a demo mode for screenshots.
 - [ ] **F1 Live hardening** — confirm the retry, error, usage-limit and signed-out selectors on real
   occurrences; a recorded-page fixture per look; an opt-in `live` test tier.
 - [ ] **F2 Local verification** — check the pull request's branch out into a worktree and run the
@@ -145,7 +163,8 @@ src/web_ai_agent/
   domain/        pure: task, report, supervision rules, prompts, review — no I/O
   ports.py       what the application needs: Chat, GitHub, Store, Clock
   adapters/      bridge (aishell HTTP gate), chatgpt (selectors), github (gh CLI), store (JSON files)
-  application/   supervisor: the tick loop that runs many tasks
+  adapters/web   the page's HTTP side (loopback, Host-checked) and ui.html
+  application/   supervisor (the tick loop that runs many tasks), task creation, the UI's service, demo
   cli.py         the command line
 ```
 
@@ -164,7 +183,10 @@ of AiShellExtension.
 - ChatGPT's GitHub connector pushes commits that are not signed; a squash merge signs the result.
 - The chat cannot build or run tests; WebAiAgent relies on the pull request's CI for that until F2.
 - New chats open in the foreground of the chosen browser.
-- One supervisor per state directory; the lock uses process ids and is meant for one machine.
+- One supervisor per state directory; the lock uses process ids and is meant for one machine. The
+  page runs the supervisor itself; while another `webaiagent` holds the lock, it takes the work over.
+- The page has no login: it answers only on 127.0.0.1, to its own host name, and changes need a
+  custom header a foreign site cannot send.
 
 ## 🛠️ Building
 

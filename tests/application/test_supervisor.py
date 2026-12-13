@@ -181,3 +181,28 @@ def test_a_named_model_and_thinking_are_chosen_before_the_connector_is_attached(
     sup.run()
     assert "choose 100 GPT-6 medium" in chat.events
     assert store.load("t000012").state is TaskState.DONE
+
+
+def test_the_review_records_the_drafts_state_and_its_check_counts() -> None:
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("a", "pass"), Check("b", "skipped")))]
+    sup, store, _ = make(FakeChat(always_pr), gh, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.pr_draft is True
+    assert t.checks == (1, 0, 0)
+
+
+def test_changes_posted_from_another_thread_run_on_the_supervisors_next_tick() -> None:
+    sup, store, _ = make(FakeChat(always_pr), None, 3, task())
+    sup.post(lambda: store.save(replace(store.load("t000012"), issue_title="renamed")))
+    assert store.load("t000012").issue_title == ""
+    sup.tick()
+    assert store.load("t000012").issue_title == "renamed"
+
+
+def test_a_watching_supervisor_stops_when_asked() -> None:
+    sup, _, _ = make(FakeChat(always_pr), None, 3)
+    sup.post(sup.stop)
+    sup.run(watch=True)  # returns instead of watching forever

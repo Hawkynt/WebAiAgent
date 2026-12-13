@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
+from .domain.issue import IssueSummary
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
@@ -68,6 +69,9 @@ class GitHub(Protocol):
 
     def mark_ready(self, url: str) -> None: ...
 
+    def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
+        """Open issues, oldest first, each marked when an open pull request references it."""
+
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         """Open issues, oldest first, without those an open pull request already references."""
 
@@ -78,6 +82,16 @@ class Store(Protocol):
     def load(self, task_id: str) -> Task: ...
 
     def all(self) -> Iterable[Task]: ...
+
+
+class Repos(Protocol):
+    """The repositories the UI offers (SPEC §9 U1)."""
+
+    def all(self) -> list[str]: ...
+
+    def add(self, repo: str) -> None: ...
+
+    def remove(self, repo: str) -> None: ...
 
 
 class Clock(Protocol):

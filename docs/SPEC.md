@@ -296,6 +296,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 | `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
+| `webaiagent ui [--port P] [--bridge-port B] [--parallel N] [--open] [--demo]` | the local page and, while it runs, the supervisor (§9) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
 | `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
@@ -304,7 +305,61 @@ The review reads the pull request through `gh` and yields findings, each **block
 Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
 usage error.
 
-## 9. Sources
+## 9. Local UI
+
+`webaiagent ui` serves a page on `127.0.0.1` (`--port`, default 8766; `--open` opens it in the
+default browser) and runs the supervisor inside the same process (`resume --watch` semantics), so
+work started from the page is picked up at once. While another `webaiagent` holds the supervisor lock,
+the page shows that and takes the lock over once it is free. The page arrives with the current state
+inlined (and the issues of `?repo=`), so it renders without waiting.
+
+- **U1 Repositories.** The owner adds repositories (`owner/name`) and removes them; the list is kept in
+  `<state dir>/repos.json`.
+- **U2 Issues.** Choosing a repository lists its open issues (oldest first): number, title, labels,
+  age, and a mark when an open pull request already references the issue or an unsettled task works
+  on it. A filter narrows the list by text.
+- **U3 Basket.** Issues are checked and added to the **basket**; a text issue (title and text) can be
+  added for any listed repository. The basket lists its items and drops one on ×; it is kept in the
+  page while it is open.
+- **U4 Work.** The basket's options — browser, model, thinking, fork, ready — apply to all its items.
+  *Work* creates one task per item exactly as `run` does (§3) and empties the basket; the supervisor
+  works them, `parallel` at a time.
+- **U5 Task grid.** Every task is a row, refreshed every 3 s, newest first, sortable by any column:
+
+  | Column | Content |
+  | --- | --- |
+  | state | an emoji and the state's name on the state's background colour (below) |
+  | repository | `owner/name` |
+  | issue | `#n` linked to the issue, or `text` |
+  | title | shortened to 60 characters; the full title as tooltip |
+  | status | the last reason, shortened to 80 characters; the full reason, question or findings as tooltip |
+  | runtime | from the start of work (`opening`) to now, or to `done`/`failed`; `h:mm:ss` |
+  | change | the pull request linked as `#n`, `draft` or `ready`, and the last review's checks as ✅ ⏳ ❌ counts |
+  | chat | a link to the session |
+  | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled) |
+
+  | State | Emoji | Colour |
+  | --- | --- | --- |
+  | queued | ⏳ | grey |
+  | opening, prompting | 🚪 ✍️ | light blue |
+  | working | 🤖 | blue |
+  | reviewing | 🔍 | violet |
+  | needs-input | ❓ | amber |
+  | paused | ⏸️ | orange |
+  | done | ✅ | green |
+  | failed | ❌ | red |
+
+- **U6 Safety.** The page and its API answer only on the loopback interface and only to a `Host` of
+  `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
+  must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.
+- **U7 Demo.** `webaiagent ui --demo` serves the page on fixed, invented data (repositories, issues,
+  a task in every state) without a supervisor, the bridge or GitHub; the screenshots are taken from it,
+  headless (`firefox --headless --screenshot`). In the demo only, `?scene=basket` fills the basket
+  and `?scene=answer` opens a task's question.
+- **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
+  resume) is handed to the supervisor's own thread, so it never races the supervisor's writes.
+
+## 10. Sources
 
 - Bridge protocol: AiShellExtension `docs/SPEC.md` §4–§5 (same owner, LGPL-3.0-or-later).
 - ChatGPT selectors: AiShellExtension `extension/src/domain/providers.js` for composer, send and

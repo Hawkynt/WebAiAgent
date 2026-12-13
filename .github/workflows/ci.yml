@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Hawkynt/RepositoryTemplate/repo-readme@v1
         with:
-          gui: false
+          gui: true
 
   # Aggregate context: the branch protection requires this one check by name.
   ci:

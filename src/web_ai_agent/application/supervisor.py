@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import queue
 from collections.abc import Callable
 from dataclasses import replace
 
 from ..domain.prompt import answer_message, nudge_message, review_message, work_prompt
-from ..domain.review import review
+from ..domain.review import check_counts, review
 from ..domain.supervision import Act, Decision, Limits, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
 from ..ports import BridgeUnreachable, Chat, Clock, GitHub, Store, TabMissing
@@ -36,6 +37,15 @@ class Supervisor:
         self.log = log
         self.tick_seconds = tick_seconds
         self.only: set[str] | None = None
+        self.inbox: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self.stopping = False
+
+    def post(self, change: Callable[[], None]) -> None:
+        """Run a change on the supervisor's own thread at its next tick (SPEC §9 U8)."""
+        self.inbox.put(change)
+
+    def stop(self) -> None:
+        self.stopping = True
 
     # -- the loop -----------------------------------------------------------------------------
 
@@ -55,14 +65,21 @@ class Supervisor:
 
     def run(self, only: set[str] | None = None, watch: bool = False) -> list[Task]:
         self.only = only
+        self.stopping = False
         while True:
             self.tick()
             tasks = self._tasks()
-            if not watch and not any(self._alive(t) for t in tasks):
+            if self.stopping or (not watch and not any(self._alive(t) for t in tasks)):
                 return tasks
             self.clock.sleep(self.tick_seconds)
 
     def tick(self) -> None:
+        while not self.inbox.empty():
+            change = self.inbox.get()
+            try:
+                change()
+            except Exception as e:
+                self.log(f"a change from outside failed: {type(e).__name__}: {e}")
         tasks = self._tasks()
         running = sum(t.state.running for t in tasks)
         for t in tasks:
@@ -248,7 +265,13 @@ class Supervisor:
         if facts.state == "MERGED":
             return t.moved(TaskState.DONE, "merged", now)
         result = review(facts, t)
-        t = replace(t, findings=result.blocking, notes=result.notes)
+        t = replace(
+            t,
+            findings=result.blocking,
+            notes=result.notes,
+            pr_draft=facts.is_draft,
+            checks=check_counts(facts),
+        )
         if result.blocking:
             if t.reviews >= self.limits.max_reviews:
                 q = "review findings remain:\n" + "\n".join(f"- {f}" for f in result.blocking)
