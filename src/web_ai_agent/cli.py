@@ -49,6 +49,10 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--base", help="base branch (default: the repository's default branch)")
     p.add_argument("--chat-url", help="open new chats here, e.g. a ChatGPT project URL")
     p.add_argument("--commit-style", choices=("house", "any"), default="house")
+    p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
+    p.add_argument(
+        "--thinking", help="thinking effort as the provider names it: instant, medium, high"
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -132,6 +136,8 @@ def _new_task(
         chat_url=args.chat_url,
         ready_when_done=args.ready,
         commit_style=args.commit_style,
+        model=args.model,
+        thinking=args.thinking,
         **kw,  # type: ignore[arg-type]
     )
 
@@ -237,7 +243,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if t.state is not TaskState.NEEDS_INPUT:
                 print(f"{t.id} does not wait for an answer ({t.state.value})", file=sys.stderr)
                 return EXIT_USAGE
-            store.save(replace(t, pending_answer=args.text))
+            # The owner stepping in is a fresh start: recoveries and backoff begin anew.
+            store.save(
+                replace(t, pending_answer=args.text, recoveries=0, backoff=0.0, backoff_until=None)
+            )
             args.parallel, args.port = 3, getattr(args, "port", 8765)
             return _supervise(store, lock, args, {t.id})
         case "resume":

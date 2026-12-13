@@ -87,6 +87,8 @@ class Task:
     provider: str = "chatgpt"
     browser: str | None = None
     chat_url: str | None = None
+    model: str | None = None
+    thinking: str | None = None
     ready_when_done: bool = False
     commit_style: str = "house"
 

@@ -90,6 +90,9 @@ class FakeChat:
     def reopen(self, url: str, say: str) -> int:
         return self.open(url, say)
 
+    def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
+        self.events.append(f"choose {tab} {model} {thinking}")
+
     def attach_connector(self, tab: int, say: str) -> None:
         if self.fail_attach:
             raise ChatError("GitHub connector not found")

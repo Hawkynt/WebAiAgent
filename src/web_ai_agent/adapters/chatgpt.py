@@ -34,6 +34,12 @@ SELECTORS = {
     "turn_retry": "[data-virtualized-turn]:last-child "
     'button[data-testid="regenerate-thread-error-button"], '
     '[data-virtualized-turn]:last-child button[aria-label="Retry"]',
+    "picker": 'button[data-composer-navigation-target="reasoning"]',
+    "thinking_slider": '[role="menu"] [data-reasoning-slider]',
+    "picker_status": '[role="menu"] [role="status"]',
+    "model_list": '[role="menu"] [data-model-picker-view-toggle]',
+    "model_item": '[role="menu"] [data-model-picker-list] > '
+    '[role="menuitemradio"]:nth-of-type({k})',
     "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
 }
 
@@ -146,13 +152,78 @@ class ChatGpt:
                 "GitHub connector not found: is the GitHub app connected in ChatGPT?"
             ) from e
 
+    def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
+        """Pick the model and thinking effort in the composer's picker (SPEC §6.4)."""
+        if not model and not thinking:
+            return
+        self.bridge.cmd("click", tab=tab, selector=SELECTORS["picker"], say=say)
+        try:
+            if thinking:
+                self._step_thinking(tab, thinking, say)
+            if model:
+                self.bridge.cmd("click", tab=tab, selector=SELECTORS["model_list"], say=say)
+                self._click_model(tab, model, say)
+        finally:
+            self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+
+    def _click_model(self, tab: int, model: str, say: str) -> None:
+        """The items carry no name attribute and are not matched by visible text: read them by
+        position, the first line of each is the model's name."""
+        for k in range(1, 16):
+            item = SELECTORS["model_item"].format(k=k)
+            try:
+                text = str(self.bridge.cmd("text", tab=tab, selector=item, say=say)["value"])
+            except ChatError:
+                break
+            if text.strip().splitlines()[:1] == [model]:
+                self.bridge.cmd("click", tab=tab, selector=item, say=say)
+                return
+        raise ChatError(f"model {model} not offered")
+
+    def _step_thinking(self, tab: int, thinking: str, say: str) -> None:
+        """All the way left, then right one step at a time until the status names the level."""
+
+        def level() -> str:
+            status = self._text(tab, SELECTORS["picker_status"], say)
+            return status.split(",", 1)[0].strip().lower()
+
+        def press(key: str) -> None:
+            slider = SELECTORS["thinking_slider"]
+            self.bridge.cmd("press", tab=tab, selector=slider, key=key, say=say)
+
+        want = thinking.strip().lower()
+        seen = level()
+        for _ in range(6):
+            press("ArrowLeft")
+            now = level()
+            if now == seen:
+                break
+            seen = now
+        for _ in range(7):
+            if seen == want:
+                return
+            press("ArrowRight")
+            now = level()
+            if now == seen:
+                break
+            seen = now
+        raise ChatError(f"thinking level {thinking} not offered")
+
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         if self._outline(tab, "stop", say, depth=1) is not None:
             self.bridge.cmd("click", tab=tab, selector=SELECTORS["stop"], say=say)
             time.sleep(2)
-        self.bridge.cmd(
-            "type", tab=tab, selector=SELECTORS["composer"], value=text, clear=clear, say=say
+        if clear:
+            # Its own step: `type` with clear=True empties the editor and drops the value
+            # (chatgpt.com 2026-12-13).
+            self.bridge.cmd(
+                "type", tab=tab, selector=SELECTORS["composer"], value="", clear=True, say=say
+            )
+        typed = self.bridge.cmd(
+            "type", tab=tab, selector=SELECTORS["composer"], value=text, clear=False, say=say
         )
+        if not str(typed.get("value", "")).strip():
+            raise ChatError("could not enter the text into the composer")
         try:
             self._wait(tab, "send", 10000, say)
         except ChatError as e:

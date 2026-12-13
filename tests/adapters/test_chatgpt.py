@@ -173,7 +173,7 @@ def test_a_missing_connector_fails_loudly_and_closes_the_menu() -> None:
 
 
 def test_sending_types_into_the_composer_and_clicks_send() -> None:
-    script = page()
+    script = page(extra={("type", SELECTORS["composer"]): {"ok": True, "value": "hello\nworld"}})
     ChatGpt(script).send(9, "hello\nworld", "s", clear=False)
     names = [(n, a.get("selector")) for n, a in script.calls]
     assert ("type", SELECTORS["composer"]) in names
@@ -193,3 +193,85 @@ def test_a_new_chat_without_turns_is_idle() -> None:
         turn=None, extra={("tabs", None): {"tabs": [{"id": 9, "url": "https://chatgpt.com/"}]}}
     )
     assert ChatGpt(script).observe(9, "s").look is Look.IDLE
+
+
+def test_clearing_is_its_own_step_because_type_with_clear_drops_the_text() -> None:
+    # Bridge `type` with clear=True on chatgpt.com 2026-12-13 empties the editor, drops the value.
+    script = page(extra={("type", SELECTORS["composer"]): {"ok": True, "value": "hello"}})
+    ChatGpt(script).send(9, "hello", "s")
+    typed = [a for n, a in script.calls if n == "type"]
+    assert [(a["value"], a["clear"]) for a in typed] == [("", True), ("hello", False)]
+
+
+def test_text_that_did_not_arrive_in_the_composer_fails_loudly() -> None:
+    script = page(extra={("type", SELECTORS["composer"]): {"ok": True, "value": "\n"}})
+    with pytest.raises(ChatError, match="could not enter"):
+        ChatGpt(script).send(9, "hello", "s")
+    assert not any(n == "click" and a.get("selector") == SELECTORS["send"] for n, a in script.calls)
+
+
+class Picker(Script):
+    """The model picker of chatgpt.com 2026-12-13: a 3-step slider and a model list."""
+
+    LEVELS = ("Instant", "Medium", "High")
+
+    def __init__(self, level: int = 2, models: tuple[str, ...] = ("GPT-6.2", "GPT-6")) -> None:
+        super().__init__({})
+        self.level = level
+        self.models = models
+        self.chosen = models[0]
+
+    def cmd(self, name: str, **args: Any) -> dict[str, Any]:
+        self.calls.append((name, args))
+        sel = args.get("selector")
+        if name == "press" and sel == SELECTORS["thinking_slider"]:
+            step = {"ArrowLeft": -1, "ArrowRight": 1}.get(args["key"], 0)
+            self.level = max(0, min(2, self.level + step))
+        if name == "text" and sel == SELECTORS["picker_status"]:
+            return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of 3."}
+        items = {SELECTORS["model_item"].format(k=k + 1): m for k, m in enumerate(self.models)}
+        if sel and "menuitemradio" in sel:
+            if sel not in items:
+                raise ChatError(f"not found: {sel}")
+            if name == "text":
+                return {"value": items[sel] + "\nLeaving on December 23"}
+            if name == "click":
+                self.chosen = items[sel]
+        return {"ok": True}
+
+
+def test_thinking_is_stepped_until_the_status_names_the_level() -> None:
+    picker = Picker(level=2)
+    ChatGpt(picker).choose(9, None, "instant", "s")
+    assert picker.level == 0
+    assert ("press", {"tab": 9, "key": "Escape", "say": "s"}) in picker.calls
+
+
+def test_an_unknown_thinking_level_fails_loudly() -> None:
+    with pytest.raises(ChatError, match="thinking level ultra not offered"):
+        ChatGpt(Picker()).choose(9, None, "ultra", "s")
+
+
+def test_a_model_is_clicked_by_its_exact_name_in_the_list() -> None:
+    picker = Picker()
+    ChatGpt(picker).choose(9, "GPT-6", None, "s")
+    assert picker.chosen == "GPT-6"
+    clicks = [a.get("selector") for n, a in picker.calls if n == "click"]
+    assert clicks == [
+        SELECTORS["picker"],
+        SELECTORS["model_list"],
+        SELECTORS["model_item"].format(k=2),
+    ]
+
+
+def test_an_unknown_model_fails_loudly_and_closes_the_menu() -> None:
+    picker = Picker()
+    with pytest.raises(ChatError, match="model GPT-9 not offered"):
+        ChatGpt(picker).choose(9, "GPT-9", None, "s")
+    assert picker.calls[-1][0] == "press"
+
+
+def test_choosing_nothing_touches_nothing() -> None:
+    picker = Picker()
+    ChatGpt(picker).choose(9, None, None, "s")
+    assert picker.calls == []
