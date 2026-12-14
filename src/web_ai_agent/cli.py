@@ -49,6 +49,13 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--base", help="base branch (default: the repository's default branch)")
     p.add_argument("--chat-url", help="open new chats here, e.g. a ChatGPT project URL")
     p.add_argument("--commit-style", choices=("house", "any"), default="house")
+    p.add_argument(
+        "--allow-term",
+        action="append",
+        default=[],
+        metavar="TERM",
+        help="allow ordinary mentions of this term in review (repeatable; not attribution)",
+    )
     p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
     p.add_argument(
         "--thinking", help="thinking effort as the provider names it: instant, medium, high"
@@ -136,6 +143,7 @@ def _new_task(
         chat_url=args.chat_url,
         ready_when_done=args.ready,
         commit_style=args.commit_style,
+        allowed_terms=tuple(args.allow_term),
         model=args.model,
         thinking=args.thinking,
         **kw,  # type: ignore[arg-type]
