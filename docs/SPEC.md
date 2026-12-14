@@ -250,6 +250,10 @@ The bridge's error texts `No tab with id`/`Invalid tab ID` mean
 `tab-missing`; `is not connected`, `timeout: is the port switched on?` and a refused connection mean
 `unreachable`.
 
+Tabs are opened with `background: true` (AiShellExtension after 1.1.0): behind the owner's current tab,
+without raising the browser window, so the browser is not pulled to the front with every task.
+An older extension ignores the argument and opens them in front.
+
 `eval` is not used: chat sites forbid it by their content security policy.
 
 ### 6.2 Selectors (ChatGPT)

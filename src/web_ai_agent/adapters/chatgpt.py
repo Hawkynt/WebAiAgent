@@ -208,7 +208,9 @@ class ChatGpt:
     # -- the port -----------------------------------------------------------------------------
 
     def open(self, url: str | None, say: str) -> int:
-        tab = int(self.bridge.cmd("open", url=url or self.new_chat_url, say=say)["tab"])
+        tab = int(
+            self.bridge.cmd("open", url=url or self.new_chat_url, background=True, say=say)["tab"]
+        )
         try:
             self._wait(tab, "composer", 30000, say)
         except ChatError as e:

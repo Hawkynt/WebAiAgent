@@ -577,6 +577,13 @@ def test_the_projects_are_read_from_the_sidebar_labels_U4() -> None:
     assert ("close", {"tab": 5, "say": "s"}) in script.calls
 
 
+def test_tabs_open_in_the_background_without_raising_the_browser_S6_1() -> None:
+    script = Script({("open", None): {"tab": 5}, ("outline", "body"): {"value": {"tag": "body"}}})
+    ChatGpt(script, sleep=lambda s: None).projects("s")
+    opened = [args for name, args in script.calls if name == "open"]
+    assert opened and all(args.get("background") is True for args in opened)
+
+
 def test_a_conversation_is_copied_turn_by_turn_S3_3d() -> None:
     turn1 = SELECTORS["turn"].format(k=1)
     root = f"{turn1} {SELECTORS['turn_entries']}"
