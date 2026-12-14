@@ -91,6 +91,7 @@ class Task:
     thinking: str | None = None
     ready_when_done: bool = False
     commit_style: str = "house"
+    allowed_terms: tuple[str, ...] = ()
 
     state: TaskState = TaskState.QUEUED
     paused_from: TaskState | None = None
@@ -173,7 +174,7 @@ class Task:
         if d.get("paused_from"):
             d["paused_from"] = TaskState(d["paused_from"])
         d["history"] = tuple(Event(**e) for e in d.get("history", ()))
-        for key in ("findings", "notes"):
+        for key in ("findings", "notes", "allowed_terms"):
             d[key] = tuple(d.get(key, ()))
         known = Task.__dataclass_fields__
         return Task(**{k: v for k, v in d.items() if k in known})

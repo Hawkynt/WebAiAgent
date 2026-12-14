@@ -2,10 +2,8 @@
 
 import json
 
-from web_ai_agent.cli import _new_task, _tasks_for_run, parser
-from web_ai_agent.domain.task import Task
-
 from tests.application.fakes import FakeGitHub
+from web_ai_agent.cli import _new_task, _tasks_for_run, parser
 
 
 def test_s7_3_run_assigns_repeatable_allowed_terms_to_each_new_task() -> None:
