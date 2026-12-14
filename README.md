@@ -103,6 +103,9 @@ pipx install git+https://github.com/Hawkynt/WebAiAgent
 uv tool install git+https://github.com/Hawkynt/WebAiAgent
 ```
 
+Or from a clone: `./install.sh` makes a `.venv` in the folder, installs WebAiAgent into it and links
+`webaiagent` into `~/.local/bin`; run it again to update, `./install.sh --uninstall` removes the link.
+
 ## 🚀 Quick start
 
 ```bash
