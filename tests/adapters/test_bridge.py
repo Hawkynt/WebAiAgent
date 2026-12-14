@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from web_ai_agent.adapters.bridge import Bridge
-from web_ai_agent.ports import BridgeUnreachable, ChatError, TabMissing
+from web_ai_agent.ports import BridgeUnreachable, ChatError, NoBrowserChosen, TabMissing
 
 
 class FakeGate:
@@ -93,3 +93,12 @@ def test_any_other_error_raises_chat_error(gate: tuple[FakeGate, int]) -> None:
 def test_a_closed_port_raises_unreachable() -> None:
     with pytest.raises(BridgeUnreachable):
         Bridge(port=1).cmd("tabs")
+
+
+def test_several_browsers_without_a_choice_raise_no_browser_chosen_S5_9a(
+    gate: tuple[FakeGate, int],
+) -> None:
+    fake, port = gate
+    fake.answer = {"error": "several browsers are connected (a, b): say which one with browser"}
+    with pytest.raises(NoBrowserChosen):
+        Bridge(port=port).cmd("tabs")

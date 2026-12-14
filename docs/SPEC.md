@@ -215,6 +215,10 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   10 s doubling to 5 min; it is never failed for this alone.
 - **S5.9 Logged out.** **Given** `logged-out`, **then** every task of that provider and browser is
   `paused` with the reason, until `webaiagent resume`.
+- **S5.9a No browser chosen.** **Given** a task without a browser **and** several browsers connected
+  to the bridge (its error `several browsers are connected`), **then** the task is `paused` with the
+  reason "choose a browser"; it is not retried. Resuming it with a browser sets the task's browser
+  and goes on.
 - **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task is `paused` for 30 min (or until the
   time the provider names), then sends a nudge.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
@@ -238,7 +242,8 @@ renders old turns lazily, so answers are not counted), the text of that answer a
 Commands go to the bridge as `POST /cmd` with the header `X-AiShell: 1`, a JSON body
 `{ cmd, browser, tab, say, … }` and `bridgeTimeout`. Every command carries a `say` naming the task,
 so the owner sees in the step log which task did what. `--browser` names the browser; with exactly one
-connected it may be left out. The bridge's error texts `No tab with id`/`Invalid tab ID` mean
+connected it may be left out; `several browsers are connected` means `no browser chosen` (S5.9a).
+The bridge's error texts `No tab with id`/`Invalid tab ID` mean
 `tab-missing`; `is not connected`, `timeout: is the port switched on?` and a refused connection mean
 `unreachable`.
 
@@ -422,8 +427,11 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.
 - **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, fork, ready —
-  apply to all its items. The project field suggests the browser's ChatGPT projects (read from the
-  sidebar, §6.5); a new name is created when the first task opens.
+  apply to all its items. With several browsers connected a browser must be chosen: *Work* is
+  refused without one, and the page remembers the last choice. The project field is a dropdown that
+  can be typed into: it lists the chosen browser's ChatGPT projects (read from the sidebar, §6.5)
+  and the ones used before, filters while typing, and a new name is created when the first task
+  opens.
   *Work* creates one task per item exactly as `run` does (§3) and empties the basket; the supervisor
   works them, `parallel` at a time.
 - **U5 Task grid.** Every task is a row, refreshed every 3 s, newest first, sortable by any column:
@@ -459,7 +467,7 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   headless (`firefox --headless --screenshot`). In the demo only, `?scene=basket` fills the basket
   , `?scene=answer` opens a task's question and `?scene=conversation` a copied conversation.
 - **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
-  resume) is handed to the supervisor's own thread, so it never races the supervisor's writes.
+  resume, with a browser for a task paused by S5.9a) is handed to the supervisor's own thread, so it never races the supervisor's writes.
 
 ## 10. Sources
 

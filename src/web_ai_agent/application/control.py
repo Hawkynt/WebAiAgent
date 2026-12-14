@@ -22,8 +22,12 @@ def cancel(store: Store, task_id: str, now: float) -> None:
         store.save(t.moved(TaskState.FAILED, "cancelled", now))
 
 
-def resume(store: Store, task_id: str, now: float) -> None:
+def resume(store: Store, task_id: str, now: float, browser: str | None = None) -> None:
+    """Lift a pause; a browser chosen here becomes the task's (S5.9a)."""
     t = store.load(task_id)
+    if browser:
+        t = replace(t, browser=browser)
+        store.save(t)
     if t.state is TaskState.PAUSED:
         back = t.paused_from or TaskState.WORKING
         store.save(

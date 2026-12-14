@@ -18,7 +18,16 @@ from ..domain.review import check_counts, review
 from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
 from ..domain.transcript import Entry
-from ..ports import BridgeUnreachable, Chat, Clock, GitHub, Store, TabMissing, Transcripts
+from ..ports import (
+    BridgeUnreachable,
+    Chat,
+    Clock,
+    GitHub,
+    NoBrowserChosen,
+    Store,
+    TabMissing,
+    Transcripts,
+)
 
 TICK_SECONDS = 8.0
 
@@ -148,6 +157,9 @@ class Supervisor:
             return t
         try:
             return self._advance(t, now)
+        except NoBrowserChosen as e:
+            reason = f"choose a browser: {e}"
+            return replace(t.moved(TaskState.PAUSED, reason, now), paused_from=t.state)
         except BridgeUnreachable as e:
             backoff = min(
                 self.limits.backoff_max, t.backoff * 2 if t.backoff else self.limits.backoff_start

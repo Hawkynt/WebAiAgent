@@ -13,6 +13,7 @@ from tests.application.fakes import (
     pr_report,
     report,
 )
+from web_ai_agent.application import control
 from web_ai_agent.application.control import cancel
 from web_ai_agent.application.supervisor import Supervisor
 from web_ai_agent.domain.review import Check
@@ -370,3 +371,19 @@ def test_a_forgotten_status_line_is_covered_by_github_S4_5() -> None:
     assert t.state is TaskState.DONE
     assert t.pr == "https://github.com/octo/widgets/pull/18"
     assert any(e.reason.startswith("pull request found on GitHub") for e in t.history)
+
+
+def test_without_a_chosen_browser_the_task_pauses_until_resumed_with_one_S5_9a() -> None:
+    chat = FakeChat(always_pr)
+    chat.no_browser = True
+    sup, store, _ = make(chat, None, 3, task())
+    sup.tick()
+    t = store.load("t000012")
+    assert t.state is TaskState.PAUSED
+    assert "choose a browser" in t.reason
+    assert t.paused_until is None  # not retried on its own
+    sup.tick()
+    assert store.load("t000012").history == t.history
+    control.resume(store, "t000012", 0, browser="vivaldi")
+    t = store.load("t000012")
+    assert (t.state, t.browser) == (TaskState.OPENING, "vivaldi")

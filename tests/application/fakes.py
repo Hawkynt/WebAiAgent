@@ -11,7 +11,7 @@ from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
 from web_ai_agent.domain.transcript import Block, Entry, Kind, Role
-from web_ai_agent.ports import ChatError, TabMissing
+from web_ai_agent.ports import ChatError, NoBrowserChosen, TabMissing
 
 _WORD = {
     "pr-opened": "done",
@@ -82,6 +82,7 @@ class FakeChat:
         self.fail_attach = False
         self.events: list[str] = []
         self.fail_remove = False
+        self.no_browser = False
 
     # test controls
     def close_tab(self, tab: int) -> None:
@@ -89,6 +90,8 @@ class FakeChat:
 
     # the port
     def open(self, url: str | None, say: str) -> int:
+        if self.no_browser:
+            raise NoBrowserChosen("several browsers are connected (firefox, vivaldi)")
         tab = next(self.ids)
         if url and url in self.sessions:
             self.tabs[tab] = self.sessions[url]

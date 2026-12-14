@@ -30,7 +30,7 @@ class UiPort(Protocol):
 
     def cancel(self, task_id: str) -> None: ...
 
-    def resume(self, task_id: str) -> None: ...
+    def resume(self, task_id: str, browser: str | None = None) -> None: ...
 
     def repo_counts(self) -> dict[str, int | None]: ...
 
@@ -178,7 +178,7 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                 elif action == "cancel":
                     service.cancel(task_id)
                 else:
-                    service.resume(task_id)
+                    service.resume(task_id, str(body.get("browser") or "") or None)
                 return {"ok": True}
 
             self._run(act)

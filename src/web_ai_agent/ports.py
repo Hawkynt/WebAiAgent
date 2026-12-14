@@ -16,6 +16,10 @@ class BridgeUnreachable(Exception):
     """The bridge does not answer, or the browser is not connected (SPEC §6.1)."""
 
 
+class NoBrowserChosen(BridgeUnreachable):
+    """Several browsers are connected and the task names none (S5.9a)."""
+
+
 class TabMissing(Exception):
     """The session's tab no longer exists."""
 

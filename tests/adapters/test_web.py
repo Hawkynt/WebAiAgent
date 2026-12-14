@@ -41,8 +41,8 @@ class Service:
     def cancel(self, task_id: str) -> None:
         self.calls.append(("cancel", task_id))
 
-    def resume(self, task_id: str) -> None:
-        self.calls.append(("resume", task_id))
+    def resume(self, task_id: str, browser: str | None = None) -> None:
+        self.calls.append(("resume", (task_id, browser) if browser else task_id))
 
     def repo_counts(self) -> dict[str, int | None]:
         return {"octo/widgets": 8}
@@ -177,3 +177,9 @@ def test_counts_names_projects_and_copies_are_served_U1_U4_S3_3d(
     assert call(port, "GET", "/api/projects?browser=vivaldi") == (200, ["GitHub", "vivaldi"])
     assert call(port, "GET", "/api/tasks/t1/transcript") == (200, {"id": "t1", "entries": []})
     assert call(port, "GET", "/api/tasks/t2/transcript")[0] == 400
+
+
+def test_resume_carries_the_chosen_browser_S5_9a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/tasks/t1/resume", {"browser": "vivaldi"})
+    assert service.calls == [("resume", ("t1", "vivaldi"))]

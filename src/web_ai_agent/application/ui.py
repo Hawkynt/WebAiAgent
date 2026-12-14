@@ -143,6 +143,9 @@ class UiService:
     def work(self, items: list[dict[str, Any]], options: dict[str, Any]) -> dict[str, list[str]]:
         """One task per basket item (U4); a bad item is reported and the others go on."""
         opts = WorkOptions.from_json(options)
+        connected = self.info().get("browsers") or []
+        if not opts.browser and len(connected) > 1:
+            raise ValueError(f"choose a browser: {', '.join(connected)} are connected")
         flying = self._in_flight()
         created: list[str] = []
         errors: list[str] = []
@@ -180,6 +183,6 @@ class UiService:
         self.store.load(task_id)
         self.post(lambda: control.cancel(self.store, task_id, self.now()))
 
-    def resume(self, task_id: str) -> None:
+    def resume(self, task_id: str, browser: str | None = None) -> None:
         self.store.load(task_id)
-        self.post(lambda: control.resume(self.store, task_id, self.now()))
+        self.post(lambda: control.resume(self.store, task_id, self.now(), browser or None))

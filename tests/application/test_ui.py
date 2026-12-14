@@ -103,6 +103,28 @@ def test_the_grid_lists_tasks_newest_first_U5() -> None:
     assert [r["id"] for r in ui.state()["tasks"]] == ["t2", "t1"]
 
 
+def test_work_without_a_browser_is_refused_when_several_are_connected_U4() -> None:
+    ui, store, _ = service()
+    ui.info = lambda: {"browsers": ["firefox", "vivaldi"]}
+    with pytest.raises(ValueError, match="choose a browser"):
+        ui.work([{"repo": "octo/widgets", "number": 4, "title": "Sort"}], {"browser": ""})
+    assert list(store.all()) == []
+    ui.info = lambda: {"browsers": ["vivaldi"]}
+    assert ui.work([{"repo": "octo/widgets", "number": 4, "title": "Sort"}], {})["errors"] == []
+
+
+def test_a_paused_task_is_resumed_with_a_browser_through_the_supervisor_S5_9a_U8() -> None:
+    paused = replace(
+        Task(id="t1", repo="o/r", created_at=0, issue=1),
+        state=TaskState.PAUSED,
+        paused_from=TaskState.OPENING,
+    )
+    ui, store, posted = service(paused)
+    ui.resume("t1", browser="vivaldi")
+    posted.pop()()
+    assert (store.load("t1").state, store.load("t1").browser) == (TaskState.OPENING, "vivaldi")
+
+
 def test_answer_cancel_and_resume_go_through_the_supervisor_U8() -> None:
     asking = Task(id="t1", repo="octo/widgets", created_at=0, issue=1, state=TaskState.NEEDS_INPUT)
     ui, store, posted = service(asking)
@@ -129,7 +151,7 @@ def test_the_demo_shows_a_task_in_every_state_U7() -> None:
     state = ui.state()
     assert {r["state"] for r in state["tasks"]} == {s.value for s in TaskState}
     assert state["repos"] and ui.issues(state["repos"][-1])
-    assert ui.work([{"repo": "octo/widgets", "number": 28}], {})["errors"] == []
+    assert ui.work([{"repo": "octo/widgets", "number": 28}], {"browser": "vivaldi"})["errors"] == []
 
 
 def test_issues_carry_colours_text_and_milestones_U2() -> None:
