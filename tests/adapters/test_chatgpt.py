@@ -415,7 +415,7 @@ def test_quotes_in_a_project_name_cannot_break_the_selector() -> None:
     with pytest.raises(ChatError):
         ChatGpt(chat, sleep=lambda s: None).enter_project(9, 'Say "hi"', "s")
     clicked = [a["selector"] for n, a in chat.calls if n == "click"]
-    assert clicked[-1] == 'button[aria-label="New chat in Say \\"hi\\""]'
+    assert 'button[aria-label="New chat in Say \\"hi\\""]' in clicked
 
 
 def test_a_collapsed_sidebar_is_expanded_to_reach_the_project_S6_5() -> None:
@@ -507,3 +507,71 @@ def test_the_answer_is_the_whole_reply_not_its_first_part() -> None:
     answer = ChatGpt(script).observe(9, "s").last_answer or ""
     assert answer.endswith("{real}\nEND-WEBAIAGENT-REPORT")
     assert "{example}" not in answer
+
+
+def test_in_one_turn_conversations_the_newest_answer_entry_gives_the_id_S6_3() -> None:
+    # chatgpt.com 2026-12-14: the whole conversation is one [data-virtualized-turn]; its
+    # [data-turn-transcript] children are the entries, oldest first.
+    root = SELECTORS["last_turn"] + " " + SELECTORS["turn_entries"]
+    entries = {
+        "tag": "div",
+        "kids": [{"len": 10}, {"len": 20}, {"len": 10}, {"len": 30}, {"len": 0}, {"len": 9}],
+    }
+
+    def final(mid: str) -> dict[str, Any]:
+        return {"value": {"tag": "div", "attrs": [f"data-chatgpt-search-message-ids={mid} x"]}}
+
+    script = page(
+        extra={
+            ("outline", root): {"value": entries},
+            ("outline", f"{root} > :nth-child(6) [data-final-response]"): NOT_FOUND,
+            ("outline", f"{root} > :nth-child(4) [data-final-response]"): final("new"),
+            ("outline", f"{root} > :nth-child(2) [data-final-response]"): final("old"),
+        }
+    )
+    o = ChatGpt(script, sleep=lambda s: None).observe(9, "s")
+    assert o.answer_id == "new"
+
+
+def creating(label: str) -> Script:
+    return Script(
+        {
+            ("tabs", None): {"tabs": [{"id": 9, "url": "https://chatgpt.com/g/g-p-1-new/project"}]},
+            ("click", 'button[aria-label="New chat in New one"]'): NOT_FOUND,
+            ("text", SELECTORS["project_submit"]): {"value": label},
+        }
+    )
+
+
+def test_a_new_project_name_creates_the_project_S3_3b() -> None:
+    script = creating("Create project")
+    ChatGpt(script, sleep=lambda s: None).enter_project(9, "New one", "s")
+    assert (
+        "fill",
+        {"tab": 9, "selector": SELECTORS["project_name"], "value": "New one", "say": "s"},
+    ) in script.calls
+    clicked = [a["selector"] for n, a in script.calls if n == "click"]
+    assert clicked[-1] == SELECTORS["project_submit"]
+
+
+def test_a_dialog_button_with_other_text_creates_nothing_S3_3b() -> None:
+    script = creating("Cancel")
+    with pytest.raises(ChatError, match="project New one not found"):
+        ChatGpt(script, sleep=lambda s: None).enter_project(9, "New one", "s")
+    assert SELECTORS["project_submit"] not in [
+        a.get("selector") for n, a in script.calls if n == "click"
+    ]
+
+
+def test_the_projects_are_read_from_the_sidebar_labels_U4() -> None:
+    label = SELECTORS["project_label"]
+    tree = {
+        "tag": "body",
+        "kids": [
+            {"tag": "div", "attrs": [f"{label}=GitHub"]},
+            {"tag": "div", "attrs": [f"{label}=Work"], "kids": [{"attrs": [f"{label}=Work"]}]},
+        ],
+    }
+    script = Script({("open", None): {"tab": 5}, ("outline", "body"): {"value": tree}})
+    assert ChatGpt(script, sleep=lambda s: None).projects("s") == ["GitHub", "Work"]
+    assert ("close", {"tab": 5, "say": "s"}) in script.calls

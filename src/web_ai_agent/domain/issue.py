@@ -13,3 +13,7 @@ class IssueSummary:
     url: str
     created_at: str
     has_pr: bool
+    label_colors: tuple[str, ...] = ()  # hex without '#', in the order of `labels`
+    body: str = ""
+    milestone: str = ""
+    milestone_due: str = ""

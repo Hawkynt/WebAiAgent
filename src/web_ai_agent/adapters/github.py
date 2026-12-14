@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from ..domain.issue import IssueSummary
@@ -138,7 +139,7 @@ class GhCli:
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         """Open issues, oldest first, each marked when an open pull request references it."""
         args = ["issue", "list", "-R", repo, "--state", "open", "--limit", "300"]
-        args += ["--json", "number,title,labels,url,createdAt"]
+        args += ["--json", "number,title,labels,url,createdAt,body,milestone"]
         if label:
             args += ["--label", label]
         issues = self._json(*args)
@@ -156,11 +157,49 @@ class GhCli:
                     url=str(i.get("url", "")),
                     created_at=str(i.get("createdAt", "")),
                     has_pr=int(i["number"]) in taken,
+                    label_colors=tuple(
+                        str(lb.get("color") or "") for lb in i.get("labels", []) or []
+                    ),
+                    body=str(i.get("body") or ""),
+                    milestone=str((i.get("milestone") or {}).get("title") or ""),
+                    milestone_due=str((i.get("milestone") or {}).get("dueOn") or ""),
                 )
                 for i in issues
             ),
             key=lambda i: i.number,
         )
+
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        """The one open pull request opened since `since` that references `issue` (S4.5)."""
+        pulls = self._json(
+            "pr", "list", "-R", repo, "--state", "open", "--limit", "100",
+            "--json", "url,createdAt,body,closingIssuesReferences",
+        )  # fmt: skip
+        start = datetime.fromtimestamp(since, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        found = [
+            str(p["url"])
+            for p in pulls or []
+            if str(p.get("createdAt", "")) >= start and issue in referenced_issues([p])
+        ]
+        return found[0] if len(found) == 1 else None
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        """Repositories to suggest (U1): the signed-in user's, or an owner's."""
+        args = ["repo", "list", *([owner] if owner else []), "--limit", "1000"]
+        rows = self._json(*args, "--json", "nameWithOwner")
+        return [str(r["nameWithOwner"]) for r in rows]
+
+    def open_issue_count(self, repo: str) -> int:
+        """Open issues, pull requests not counted (U1)."""
+        owner, name = repo.split("/", 1)
+        query = (
+            "query($owner:String!,$name:String!){repository(owner:$owner,name:$name)"
+            "{issues(states:OPEN){totalCount}}}"
+        )
+        data = self._json(
+            "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"
+        )
+        return int(data["data"]["repository"]["issues"]["totalCount"])
 
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         free = [i for i in self.issue_summaries(repo, label) if not i.has_pr]

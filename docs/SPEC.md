@@ -50,12 +50,20 @@ owner has that browser's port switched on.
   provider's current choice stays.
 - **S3.3b** A task may name a ChatGPT **project** (`--project`, its name as the sidebar shows it); its
   chat is opened in that project. Unnamed, chats open outside any project. A project that is not
-  found fails the opening loudly ("project <x> not found").
+  found is **created** under that name (§6.5) and then entered; one that cannot be created fails the
+  opening loudly ("project <x> not found").
 - **S3.3c** A task says what becomes of its chat once it is settled, `done` or `failed`
   (`--cleanup`): `keep` (default), `archive` (gone from the recent list, kept in the archive) or
   `delete`. Either way its tab is closed: no settled task leaves a tab open. A cleanup that does not
-  work is recorded as a note; the task keeps its state. The chat of a failed task is worth reading
-  before it goes: choose `keep` for that.
+  work is recorded as a note; the task keeps its state.
+- **S3.3d** Before a settled task's chat is cleaned up or its tab closed, the conversation is
+  **copied** into `<state dir>/transcripts/<task>.json` (§6.6), so it stays readable once the chat is
+  gone. A copy that fails is a note.
+- **S3.3e** A task that fails while its chat is open, for any reason but the chat's own `Status:
+  stuck` (whose reason already explains it) or the owner's cancel, first asks the chat to explain:
+  "Something went wrong and I'm stopping here. Could you explain in a few sentences what happened and
+  what stopped you?". The answer, once it comes (at most `explainMax`, 10 min), is kept as the task's
+  **explanation**; then the transcript is copied and the chat cleaned up.
 - **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
   and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
@@ -148,6 +156,11 @@ one of the words below, and its value is everything after that word, up to the e
   task's repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no
   report.
 - **S4.3** `Status:` followed by any other word counts as no report.
+- **S4.4** A pull request link the chat draws as its number (`PR #18`, `#18`) in the status line
+  counts as that pull request of the task's repository.
+- **S4.5** **Given** an answer without a report that would be nudged, **when** exactly one open pull
+  request of the task's repository, opened since the task was created, references its issue (closes
+  or mentions it), **then** that pull request is reviewed instead (note "found on GitHub").
 
 ## 5. Supervision
 
@@ -285,7 +298,13 @@ Text that did not arrive fails with "could not enter the text into the composer"
 
 ### 6.5 Projects and the chat menu (ChatGPT)
 
-Seen on chatgpt.com 2026-12-13.
+Seen on chatgpt.com 2026-12-13; the project list and creation 2026-12-14.
+
+- The projects are the values of `data-app-action-sidebar-project-label` in the sidebar (read with
+  `outline`, the sidebar expanded). *Add new project* is
+  `button[data-app-action-sidebar-project-create]`; it opens a `[role="dialog"]` whose form has the
+  name input `#chatgpt-project-name` and, in its `footer`, the button reading `Create project` (the
+  second `button`, clicked only after its text reads so). The tab then shows the new project.
 
 - Every project in the sidebar has a button `button[aria-label="New chat in <project>"]`, in the page
   only while the sidebar is expanded; a new tab may open with it collapsed, so a missing button is
@@ -318,6 +337,24 @@ Choosing moves the slider fully left, then right one step at a time until the st
 level; it reads the model items by position (`:nth-of-type(k)`) and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
 "model <x> not offered". The menu is closed with `Escape`. The choice also becomes ChatGPT's
 default in that browser, as when it is picked by hand.
+
+### 6.6 Transcript (ChatGPT)
+
+Seen on chatgpt.com 2026-12-14. Each `[data-virtualized-turn]` holds a `[data-turn-transcript]` whose
+children each wrap one entry `[data-transcript-key]`:
+
+- a **prompt**: the key starts `user-message`; its text is that of `[data-user-message-bubble]`;
+- an **answer**: it holds `[data-chatgpt-assistant-response]`; its parts are the children of each
+  `[data-dil-response]`, of a kind given by `data-d-component` (`text`, `title`, `table`, …), by tag
+  (`ul`, `ol`, `blockquote`) or by being a code block: `[data-code-block][data-language=<lang>]`,
+  whose code is the text of its `pre`, else its text without the language label and the `Run`
+  control. A Mermaid diagram is drawn (`[data-chatgpt-mermaid-preview]`); its *Diagram options* menu's
+  `Show source` turns it into a code block of language `mermaid` first;
+- **activity**: any other entry (thinking, tool steps such as "Creating specification commit"); its
+  text as shown. Collapsed thinking is not opened.
+
+The copy is a list of entries `{role: prompt|answer|activity, blocks: [{kind, text, lang}]}`. When the
+structure cannot be read, each turn's whole text is kept as one block, so something is always kept.
 
 ## 7. Review
 
@@ -372,28 +409,35 @@ the page shows that and takes the lock over once it is free. The page arrives wi
 inlined (and the issues of `?repo=`), so it renders without waiting.
 
 - **U1 Repositories.** The owner adds repositories (`owner/name`) and removes them; the list is kept in
-  `<state dir>/repos.json`.
+  `<state dir>/repos.json`. Typing suggests the owner's own repositories, and once an `owner/` is
+  typed, that owner's (`gh repo list`). Each listed repository shows its number of open issues.
 - **U2 Issues.** Choosing a repository lists its open issues (oldest first): number, title, labels,
   age, and a mark when an open pull request already references the issue or an unsettled task works
-  on it. A filter narrows the list by text.
-- **U3 Basket.** Issues are checked and added to the **basket**; a text issue (title and text) can be
-  added for any listed repository. The basket lists its items and drops one on ×; it is kept in the
+  on it. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
+  filter narrows the list by text; below the list, "<shown> of <all> issues". Issues in milestones are
+  grouped under them (by due date, then title; issues without one last): a group can be collapsed and
+  expanded (remembered), and its checkbox picks or drops all its shown, free issues at once.
+- **U3 Basket.** Issues are checked and added to the **basket**; a text issue — a text, no title of
+  its own: its first line stands for it, the whole text shows on hover — can be added for any listed
+  repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.
-- **U4 Work.** The basket's options — browser, model, thinking, fork, ready — apply to all its items.
+- **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, fork, ready —
+  apply to all its items. The project field suggests the browser's ChatGPT projects (read from the
+  sidebar, §6.5); a new name is created when the first task opens.
   *Work* creates one task per item exactly as `run` does (§3) and empties the basket; the supervisor
   works them, `parallel` at a time.
 - **U5 Task grid.** Every task is a row, refreshed every 3 s, newest first, sortable by any column:
 
   | Column | Content |
   | --- | --- |
-  | state | an emoji and the state's name on the state's background colour (below) |
+  | state | an emoji and the state's name on the state's background colour (below); hovering a failed task shows why it failed and the chat's explanation |
   | repository | `owner/name` |
   | issue | `#n` linked to the issue, or `text` |
   | title | shortened to 60 characters; the full title as tooltip |
-  | status | the last reason, shortened to 80 characters; the full reason, question or findings as tooltip |
+  | status | the last reason, shortened to 80 characters; the full reason, the chat's explanation (S3.3e), question or findings as tooltip |
   | runtime | from the start of work (`opening`) to now, or to `done`/`failed`; `h:mm:ss` |
   | change | the pull request linked as `#n`, `draft` or `ready`, and the last review's checks as ✅ ⏳ ❌ counts |
-  | chat | a link to the session |
+  | chat | 📜 opens the copied conversation (S3.3d) when there is one: prompts, answers and activity each in their own colour, code highlighted, Mermaid drawn, activity dimmed; else 💬 links to the session |
   | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled) |
 
   | State | Emoji | Colour |

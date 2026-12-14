@@ -7,13 +7,31 @@ import queue
 from collections.abc import Callable
 from dataclasses import replace
 
-from ..domain.prompt import answer_message, nudge_message, review_message, work_prompt
+from ..domain.prompt import (
+    answer_message,
+    explain_message,
+    nudge_message,
+    review_message,
+    work_prompt,
+)
 from ..domain.review import check_counts, review
-from ..domain.supervision import Act, Decision, Limits, Observation, after_answer, decide
+from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
-from ..ports import BridgeUnreachable, Chat, Clock, GitHub, Store, TabMissing
+from ..domain.transcript import Entry
+from ..ports import BridgeUnreachable, Chat, Clock, GitHub, Store, TabMissing, Transcripts
 
 TICK_SECONDS = 8.0
+
+
+class _NoTranscripts:
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        pass
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        return None
+
+    def has(self, task_id: str) -> bool:
+        return False
 
 
 class Supervisor:
@@ -27,7 +45,9 @@ class Supervisor:
         parallel: int = 3,
         log: Callable[[str], None] = print,
         tick_seconds: float = TICK_SECONDS,
+        transcripts: Transcripts | None = None,
     ) -> None:
+        self.transcripts = transcripts or _NoTranscripts()
         self.store = store
         self.chat_for = chat_for
         self.github = github
@@ -91,7 +111,7 @@ class Supervisor:
             if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
                 t = self._step(t)
             if t.state.settled and t.tab is not None:  # S3.3c: failed or cancelled
-                t = replace(self._clean_up(t), tab=None)
+                t = self._settle(t)
             if t is not before:
                 self._save(t)
 
@@ -192,12 +212,47 @@ class Supervisor:
             raise
         return t.moved(TaskState.PROMPTING, "chat open, connector attached", now)
 
+    def _settle(self, t: Task) -> Task:
+        """A failed task's chat explains first (S3.3e), then the chat is copied and cleaned up."""
+        now = self.clock.now()
+        wants = (
+            t.state is TaskState.FAILED
+            and t.explanation is None
+            and t.reason != "cancelled"
+            and t.session_url is not None
+        )
+        if wants and t.tab is not None:
+            chat = self.chat_for(t)
+            try:
+                if t.explain_asked_at is None:
+                    o = chat.observe(t.tab, self._say(t, "look before asking why"))
+                    text = explain_message()
+                    chat.send(t.tab, text, self._say(t, "ask the chat why it failed"))
+                    return replace(t.sent(text, o.answer_id, now), explain_asked_at=now)
+                if now - t.explain_asked_at < self.limits.explain_max:
+                    o = chat.observe(t.tab, self._say(t, "wait for the explanation"))
+                    new = o.answer_id and o.answer_id != t.answer_at_send
+                    if o.look is not Look.IDLE or not new:
+                        return t
+                    t = replace(t, explanation=o.last_answer.strip() or None)
+                else:
+                    t = replace(t, notes=(*t.notes, "the chat did not explain in time"))
+            except Exception as e:  # an explanation is worth a try, not a stuck task
+                t = replace(t, notes=(*t.notes, f"no explanation: {type(e).__name__}: {e}"))
+        return replace(self._clean_up(t), tab=None)
+
     def _clean_up(self, t: Task) -> Task:
-        """Archive or delete the settled task's chat if asked to (S3.3c), then close its tab."""
+        """Copy the conversation (S3.3d), archive or delete the settled task's chat if asked to
+        (S3.3c), then close its tab."""
         tab = t.tab
         if tab is None:
             return t
         chat = self.chat_for(t)
+        if t.session_url:
+            try:
+                self.transcripts.save(t.id, chat.transcript(tab, self._say(t, "copy the chat")))
+            except Exception as e:
+                t = replace(t, notes=(*t.notes, f"chat not copied: {type(e).__name__}: {e}"))
         if t.cleanup in ("archive", "delete"):
             try:
                 chat.remove(tab, t.cleanup, self._say(t, f"done, {t.cleanup} the chat"))
@@ -247,6 +302,13 @@ class Supervisor:
                 chat.send(tab, nudge_message(), self._say(t, "continue after an error"))
                 return t.sent(nudge_message(), o.answer_id, now)
             case Act.NUDGE:
+                found = self._pr_on_github(t)
+                if found:  # S4.5: the chat forgot its status line, GitHub knows
+                    t = replace(t, pr=found, notes=(*t.notes, f"found on GitHub: {found}"))
+                    return replace(
+                        t.moved(TaskState.REVIEWING, f"pull request found on GitHub: {found}", now),
+                        review_started_at=now,
+                    )
                 chat.send(tab, nudge_message(), self._say(t, d.reason))
                 return t.sent(nudge_message(), o.answer_id, now)
             case Act.REOPEN:
@@ -273,6 +335,14 @@ class Supervisor:
             case Act.FAIL:
                 return t.moved(TaskState.FAILED, d.reason, now)
         raise AssertionError(d.act)  # pragma: no cover
+
+    def _pr_on_github(self, t: Task) -> str | None:
+        if t.pr or t.issue is None:
+            return None
+        try:
+            return self.github.pr_for_issue(t.repo, t.issue, t.created_at)
+        except Exception:  # GitHub being away is no reason to stop nudging
+            return None
 
     def _pause_provider(self, origin: Task, reason: str, now: float) -> None:
         for t in self.store.all():

@@ -17,6 +17,7 @@ _STATUS_LINE = re.compile(
     r"\bstatus\s*:\s*(done|opened|updated|question|stuck|failed|blocked|working)\b",
     re.IGNORECASE,
 )
+_PR_CHIP = re.compile(r"(?:\b(?:PR|pull request)\s*)?#(\d+)\b", re.IGNORECASE)
 _SEPARATOR = re.compile("^[\\s:\\-\u2013\u2014]+|[\\s\\-\u2013\u2014]+$")
 
 
@@ -118,18 +119,24 @@ def _lone_pr(text: str, repos: set[str]) -> str | None:
     return urls.pop() if len(urls) == 1 else None
 
 
-def _status_line(text: str, at: int, word: str, repos: set[str]) -> Report:
+def _status_line(text: str, at: int, word: str, repo: str, repos: set[str]) -> Report:
     """The status line whose word ends at `at`: its value runs to the end of the answer."""
     status = _WORDS[word.lower()]
     value = _SEPARATOR.sub("", text[at:].strip())
     pr = None
     if status in (ReportStatus.PR_OPENED, ReportStatus.PR_UPDATED):
-        m = _PR_URL.search(value)
-        if m:
+        m = _PR_URL.search(value) or _PR_CHIP.search(value)
+        if m and m.re is _PR_URL:
             pr = normalize_pr(m.group(0))
-            value = _SEPARATOR.sub("", value[: m.start()] + value[m.end() :])
+        elif m:  # a link drawn as its number: the task's repository's pull request
+            pr = f"https://github.com/{repo}/pull/{m.group(1)}"
         else:
             pr = _lone_pr(text, repos)
+        if m:
+            value = (
+                _SEPARATOR.sub("", value[: m.start()]) + " " + _SEPARATOR.sub("", value[m.end() :])
+            )
+            value = value.strip()
     text_or_none = value or None
     match status:
         case ReportStatus.NEEDS_INPUT:
@@ -149,7 +156,7 @@ def parse_report(text: str, repo: str, also: tuple[str, ...] = ()) -> Report | N
     for line in _STATUS_LINE.finditer(text):  # noqa: B007  the last one counts
         pass
     if line is not None and (found is None or line.start() > found[1]):
-        return _status_line(text, line.end(), line.group(1), repos)
+        return _status_line(text, line.end(), line.group(1), repo, repos)
     if found is not None:
         body = found[0]
         f = _json_fields(body)

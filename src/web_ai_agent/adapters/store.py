@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from ..domain.task import Task, parse_repo
+from ..domain.transcript import Entry, from_json, to_json
 
 
 def state_dir() -> Path:
@@ -39,6 +40,34 @@ class FileStore:
             with contextlib.suppress(ValueError, KeyError, TypeError):
                 tasks.append(Task.from_dict(json.loads(path.read_text(encoding="utf-8"))))
         yield from sorted(tasks, key=lambda t: t.created_at)
+
+
+class TranscriptStore:
+    """Copies of conversations (S3.3d), one JSON file a task."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = (root or state_dir()) / "transcripts"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, task_id: str) -> Path:
+        if not task_id.isalnum():
+            raise KeyError(f"no task {task_id}")
+        return self.root / f"{task_id}.json"
+
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        path = self._path(task_id)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(to_json(entries), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        path = self._path(task_id)
+        if not path.exists():
+            return None
+        return from_json(json.loads(path.read_text(encoding="utf-8")))
+
+    def has(self, task_id: str) -> bool:
+        return self._path(task_id).exists()
 
 
 class Lock:

@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 from ..domain.supervision import Look, Observation
+from ..domain.transcript import Block, Entry, Kind, Role, strip_code_chrome
 from ..ports import BridgeUnreachable, ChatError, TabMissing
 
 NEW_CHAT_URL = "https://chatgpt.com/"
@@ -47,6 +48,14 @@ SELECTORS = {
     "delete_dialog": 'div[role="dialog"][data-state="open"] form',
     "delete_confirm": 'div[role="dialog"][data-state="open"] form '
     "button:not([role]):nth-of-type(2)",
+    "project_label": "data-app-action-sidebar-project-label",
+    "project_create": "button[data-app-action-sidebar-project-create]",
+    "project_name": '[role="dialog"] #chatgpt-project-name',
+    "project_submit": '[role="dialog"] form footer button:nth-of-type(2)',
+    "turn": "[data-virtualized-turn]:nth-of-type({k})",
+    "turn_entries": "[data-turn-transcript]",
+    "mermaid": "[data-chatgpt-mermaid-preview]",
+    "mermaid_options": 'button[aria-label="Diagram options"]',
     "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
 }
 
@@ -98,6 +107,48 @@ def answer_id(final: dict[str, Any] | None, turn: dict[str, Any] | None) -> str:
         return ids[0]
     key = next((_attrs(k).get("data-turn-key") for k in (turn or {}).get("kids", ())), None)
     return key or _attrs(turn).get("data-turn-key") or "answer"
+
+
+def _path(root: str, steps: list[int]) -> str:
+    return root + "".join(f" > :nth-child({i})" for i in steps)
+
+
+def _find(node: dict[str, Any], good: Callable[[dict[str, Any]], bool]) -> list[int] | None:
+    """The child positions (1-based) leading from `node` to the first node that is `good`."""
+    if good(node):
+        return []
+    for i, kid in enumerate(node.get("kids", ()) or (), 1):
+        rest = _find(kid, good)
+        if rest is not None:
+            return [i, *rest]
+    return None
+
+
+def _has(attr: str) -> Callable[[dict[str, Any]], bool]:
+    return lambda n: any(a == attr or a.startswith(attr + "=") for a in n.get("attrs", ()))
+
+
+def _at(node: dict[str, Any], steps: list[int]) -> dict[str, Any]:
+    for i in steps:
+        node = node["kids"][i - 1]
+    return node
+
+
+def _kind(node: dict[str, Any]) -> Kind:
+    a = _attrs(node)
+    component = a.get("data-d-component", "")
+    tag = node.get("tag", "")
+    if _find(node, _has("data-code-block")) is not None:
+        return Kind.CODE
+    if component == "title" or tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        return Kind.HEADING
+    if component == "table" or tag == "table":
+        return Kind.TABLE
+    if component == "list" or tag in ("ul", "ol"):
+        return Kind.LIST
+    if tag == "blockquote" or component == "blockquote":
+        return Kind.QUOTE
+    return Kind.TEXT
 
 
 class ChatGpt:
@@ -284,7 +335,7 @@ class ChatGpt:
         if turn is None and "/c/" in url:
             # A conversation shows its composer well before its turns (~35 s on 2026-12-13).
             return Observation(Look.LOADING, url=url, detail="conversation not rendered yet")
-        final = self._outline(tab, "last_answer", say, depth=1) if turn is not None else None
+        final = self._latest_final(tab, say) if turn is not None else None
         aid = answer_id(final, turn)
         if self._outline(tab, "stop", say, depth=1) is not None:
             return Observation(Look.GENERATING, answer_id=aid, url=url)
@@ -297,6 +348,35 @@ class ChatGpt:
             if can_retry or _ERROR_TEXT.search(tail):
                 return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
         return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+
+    def _latest_final(self, tab: int, say: str) -> dict[str, Any] | None:
+        """The newest answer's [data-final-response]. Since 2026-12-14 a whole conversation is one
+        turn: its entries are searched from the newest back; before, the last turn held only the
+        newest exchange (§6.3)."""
+        root = f"{SELECTORS['last_turn']} {SELECTORS['turn_entries']}"
+        try:
+            entries = self.bridge.cmd("outline", tab=tab, selector=root, depth=1, say=say)
+        except ChatError:
+            entries = {}
+        kids = (entries.get("value") or {}).get("kids") or []
+        if not kids:
+            return self._outline(tab, "last_answer", say, depth=1)
+        for j in range(len(kids), 0, -1):
+            if not kids[j - 1].get("len"):
+                continue
+            try:
+                r = self.bridge.cmd(
+                    "outline",
+                    tab=tab,
+                    selector=f"{_path(root, [j])} [data-final-response]",
+                    depth=0,
+                    say=say,
+                )
+            except ChatError:
+                continue
+            if r.get("value"):
+                return dict(r["value"])
+        return None
 
     def _reply(self, tab: int, say: str) -> str:
         """The whole reply of the last turn: after the turn's last "ChatGPT said:", which leaves
@@ -333,11 +413,139 @@ class ChatGpt:
             self.sleep(1.5)
         try:
             self.bridge.cmd("click", tab=tab, selector=button, say=say)
-        except ChatError as e:
-            raise ChatError(f"project {project} not found") from e
+        except ChatError:
+            self._create_project(tab, project, say)  # S3.3b: a new name makes the project
         if not self._url_becomes(tab, lambda u: "/g/g-p-" in u):
             raise ChatError(f"project {project} did not open")
         self._wait(tab, "composer", 30000, say)
+
+    def _create_project(self, tab: int, project: str, say: str) -> None:
+        try:
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["project_create"], say=say)
+            self._wait(tab, "project_name", 5000, say)
+        except ChatError as e:
+            raise ChatError(f"project {project} not found") from e
+        self.bridge.cmd("fill", tab=tab, selector=SELECTORS["project_name"], value=project, say=say)
+        label = self._text(tab, SELECTORS["project_submit"], say).strip()
+        if label != "Create project":
+            self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+            raise ChatError(f"project {project} not found (the dialog's button reads {label!r})")
+        self.bridge.cmd("click", tab=tab, selector=SELECTORS["project_submit"], say=say)
+
+    def projects(self, say: str) -> list[str]:
+        """The project names in the sidebar (§6.5), read in a tab of its own."""
+        tab = self.open(None, say)
+        try:
+            with contextlib.suppress(ChatError):
+                self.bridge.cmd("click", tab=tab, selector=SELECTORS["sidebar_expand"], say=say)
+            self.sleep(1.5)
+            tree = self.bridge.cmd(
+                "outline", tab=tab, selector="body", depth=40, limit=6000, say=say
+            )["value"]
+            names: list[str] = []
+            for n in nodes(tree):
+                name = _attrs(n).get(SELECTORS["project_label"])
+                if name and name not in names:
+                    names.append(name)
+            return names
+        finally:
+            with contextlib.suppress(Exception):
+                self.close(tab, say)
+
+    # -- transcript (§6.6) --------------------------------------------------------------------
+
+    def _show_mermaid_sources(self, tab: int, say: str) -> None:
+        for _ in range(30):
+            try:
+                self.bridge.cmd("outline", tab=tab, selector=SELECTORS["mermaid"], depth=0, say=say)
+            except ChatError:
+                return
+            self.bridge.cmd(
+                "press", tab=tab, selector=SELECTORS["mermaid_options"], key="Enter", say=say
+            )
+            self.sleep(0.5)
+            for k in range(1, 8):
+                item = SELECTORS["chat_menu_item"].format(k=k)
+                if self._text(tab, item, say).strip().startswith("Show source"):
+                    self.bridge.cmd("press", tab=tab, selector=item, key="Enter", say=say)
+                    break
+            else:
+                with contextlib.suppress(ChatError):
+                    self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+                return
+            self.sleep(0.5)
+
+    def _blocks(self, tab: int, root: str, node: dict[str, Any], say: str) -> list[Block]:
+        """The parts of one answer entry: the children of each `[data-dil-response]`."""
+        blocks: list[Block] = []
+
+        def walk(n: dict[str, Any], steps: list[int]) -> None:
+            if _has("data-dil-response")(n):
+                for i, part in enumerate(n.get("kids", ()) or (), 1):
+                    if not part.get("len"):
+                        continue
+                    sel = _path(root, [*steps, i])
+                    kind = _kind(part)
+                    if kind is Kind.CODE:
+                        to_code = _find(part, _has("data-code-block")) or []
+                        lang = _attrs(_at(part, to_code)).get("data-language", "")
+                        code_sel = _path(sel, to_code)
+                        if _find(part, lambda x: x.get("tag") == "pre") is not None:
+                            text = self._text(tab, code_sel + " pre", say)
+                        else:
+                            text = strip_code_chrome(self._text(tab, code_sel, say), lang)
+                        blocks.append(Block(Kind.CODE, text.rstrip("\n"), lang))
+                    else:
+                        text = self._text(tab, sel, say).strip()
+                        if text:
+                            blocks.append(Block(kind, text))
+                return
+            for i, kid in enumerate(n.get("kids", ()) or (), 1):
+                walk(kid, [*steps, i])
+
+        walk(node, [])
+        return blocks
+
+    def transcript(self, tab: int, say: str) -> list[Entry]:
+        """The whole conversation shown in `tab` (S3.3d); a turn whose structure cannot be read
+        is kept as its text."""
+        self._show_mermaid_sources(tab, say)
+        entries: list[Entry] = []
+        for k in range(1, 500):
+            turn = SELECTORS["turn"].format(k=k)
+            root = f"{turn} {SELECTORS['turn_entries']}"
+            try:
+                tree = self.bridge.cmd(
+                    "outline", tab=tab, selector=root, depth=60, limit=8000, say=say
+                )["value"]
+            except ChatError:
+                text = self._text(tab, turn, say).strip()
+                if not text:
+                    break
+                entries.append(Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),)))
+                continue
+            for j, wrap in enumerate(tree.get("kids", ()) or (), 1):
+                if not wrap.get("len"):
+                    continue
+                sel = _path(root, [j])
+                key = next(
+                    (_attrs(n).get("data-transcript-key", "") for n in nodes(wrap)
+                     if "data-transcript-key" in _attrs(n)),
+                    "",
+                )  # fmt: skip
+                if key.startswith("user-message"):
+                    text = self._text(tab, sel + " [data-user-message-bubble]", say).strip()
+                    entries.append(Entry(Role.PROMPT, (Block(Kind.TEXT, text),)))
+                elif _find(wrap, _has("data-chatgpt-assistant-response")) is not None:
+                    blocks = self._blocks(tab, sel, wrap, say)
+                    if not blocks:
+                        blocks = [Block(Kind.TEXT, self._text(tab, sel, say).strip())]
+                    entries.append(Entry(Role.ANSWER, tuple(blocks)))
+                else:
+                    text = self._text(tab, sel, say).strip()
+                    if text:
+                        entries.append(Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),)))
+        return entries
 
     def remove(self, tab: int, how: str, say: str) -> None:
         """Archive or delete the conversation shown in `tab` (SPEC §6.5, S3.3c)."""

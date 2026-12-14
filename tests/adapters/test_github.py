@@ -131,3 +131,43 @@ def test_issues_carry_labels_and_whether_a_pull_request_references_them() -> Non
     )
     issues = GhCli(gh).issue_summaries("octo/widgets")
     assert [(i.number, i.labels, i.has_pr) for i in issues] == [(5, (), True), (9, ("bug",), False)]
+
+
+def test_issues_carry_label_colours_their_text_and_milestone_U2() -> None:
+    gh = Gh(
+        {
+            "issue list": [
+                {
+                    "number": 3,
+                    "title": "t",
+                    "labels": [{"name": "bug", "color": "d73a4a"}],
+                    "body": "the whole text",
+                    "milestone": {"title": "v1", "dueOn": "2027-01-31T00:00:00Z"},
+                },
+                {"number": 4, "title": "u", "labels": [], "body": None, "milestone": None},
+            ],
+            "pr list": [],
+        }
+    )
+    a, b = GhCli(gh).issue_summaries("octo/widgets")
+    assert (a.labels, a.label_colors, a.body, a.milestone) == (
+        ("bug",),
+        ("d73a4a",),
+        "the whole text",
+        "v1",
+    )
+    assert a.milestone_due == "2027-01-31T00:00:00Z"
+    assert (b.body, b.milestone, b.milestone_due) == ("", "", "")
+
+
+def test_repository_names_for_suggestions_U1() -> None:
+    gh = Gh({"repo list octo": [{"nameWithOwner": "octo/a"}, {"nameWithOwner": "octo/b"}]})
+    assert GhCli(gh).repo_names("octo") == ["octo/a", "octo/b"]
+    gh = Gh({"repo list --limit": [{"nameWithOwner": "me/x"}]})
+    assert GhCli(gh).repo_names() == ["me/x"]
+
+
+def test_the_open_issue_count_comes_from_graphql_U1() -> None:
+    gh = Gh({"api graphql": {"data": {"repository": {"issues": {"totalCount": 42}}}}})
+    assert GhCli(gh).open_issue_count("octo/widgets") == 42
+    assert any("owner=octo" in c for c in gh.calls[0])

@@ -51,6 +51,7 @@ class Limits:
     backoff_max: float = 5 * 60
     review_poll: float = 60
     review_max: float = 2 * 60 * 60
+    explain_max: float = 10 * 60  # S3.3e
 
 
 class Act(StrEnum):
@@ -187,7 +188,7 @@ def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[T
                 return replace(task, question=q, nudges=0), Decision(Act.ASK, q)
             case ReportStatus.FAILED:
                 # A draft left behind stays visible on the failed task.
-                task = replace(task, pr=report.pr or task.pr)
+                task = replace(task, pr=report.pr or task.pr, explanation=report.reason)
                 return task, Decision(Act.FAIL, report.reason or "the chat reports a failure")
     if report is not None and report.status is ReportStatus.WORKING and report.pr:
         task = replace(task, pr=report.pr)  # remembered for S5.12a

@@ -82,6 +82,15 @@ class _GitHub:
     def default_branch(self, repo: str) -> str:
         return "main"
 
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        return None
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        return sorted(ISSUES)
+
+    def open_issue_count(self, repo: str) -> int:
+        return len(ISSUES.get(repo, []))
+
     def can_push(self, repo: str) -> bool:
         return True
 

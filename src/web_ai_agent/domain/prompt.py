@@ -16,7 +16,10 @@ Status: question - your question, the options and which one you would pick
 Status: stuck - why it cannot be done
 Status: working - what is left, if you have to stop before the pull request is ready"""
 
-AGAIN = "Please end with the status line again."
+AGAIN = (
+    "Please end with the status line again, as its own last line, for example: "
+    "Status: done - <pull request link> - what you did (or question, stuck, working)."
+)
 
 
 def _where(task: Task) -> str:
@@ -109,6 +112,14 @@ def review_message(findings: Iterable[str], pr: str) -> str:
         f"I reviewed {pr}. Please fix these on the same branch, so the same pull request updates:"
         f"\n\n{lines}\n\nRewrite a commit message only by adding a new commit or by amending your "
         "own last commit on that branch. " + AGAIN
+    )
+
+
+def explain_message() -> str:
+    """S3.3e: the chat's own account of a failure."""
+    return (
+        "Something went wrong and I'm stopping here. Could you explain in a few sentences what "
+        "happened and what stopped you?"
     )
 
 

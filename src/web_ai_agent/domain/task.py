@@ -127,6 +127,8 @@ class Task:
     findings: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     review_started_at: float | None = None
+    explanation: str | None = None  # S3.3e: the chat's own account of a failure
+    explain_asked_at: float | None = None
 
     @property
     def label(self) -> str:

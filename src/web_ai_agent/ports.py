@@ -9,6 +9,7 @@ from .domain.issue import IssueSummary
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
+from .domain.transcript import Entry
 
 
 class BridgeUnreachable(Exception):
@@ -57,6 +58,12 @@ class Chat(Protocol):
 
     def close(self, tab: int, say: str) -> None: ...
 
+    def transcript(self, tab: int, say: str) -> list[Entry]:
+        """The whole conversation shown in `tab` (S3.3d)."""
+
+    def projects(self, say: str) -> list[str]:
+        """The provider's project names (U4)."""
+
 
 class GitHub(Protocol):
     def issue(self, repo: str, number: int) -> tuple[str, str]:
@@ -78,6 +85,14 @@ class GitHub(Protocol):
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         """Open issues, oldest first, each marked when an open pull request references it."""
 
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        """The one open pull request opened since `since` that references `issue` (S4.5)."""
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        """Repositories to suggest (U1)."""
+
+    def open_issue_count(self, repo: str) -> int: ...
+
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         """Open issues, oldest first, without those an open pull request already references."""
 
@@ -88,6 +103,16 @@ class Store(Protocol):
     def load(self, task_id: str) -> Task: ...
 
     def all(self) -> Iterable[Task]: ...
+
+
+class Transcripts(Protocol):
+    """Copies of conversations (S3.3d)."""
+
+    def save(self, task_id: str, entries: list[Entry]) -> None: ...
+
+    def load(self, task_id: str) -> list[Entry] | None: ...
+
+    def has(self, task_id: str) -> bool: ...
 
 
 class Repos(Protocol):

@@ -7,6 +7,7 @@ from tests.application.fakes import (
     FakeChat,
     FakeGitHub,
     MemoryStore,
+    MemoryTranscripts,
     Session,
     good_pr,
     pr_report,
@@ -23,12 +24,23 @@ def task(n: int = 12, **kw: object) -> Task:
     return replace(Task(id=f"t{n:06d}", repo="octo/widgets", created_at=n, issue=n), **kw)  # type: ignore[arg-type]
 
 
+COPIES = MemoryTranscripts()
+
+
 def make(chat: FakeChat, gh: FakeGitHub | None = None, parallel: int = 3, *tasks: Task):
     store, clock = MemoryStore(), Clock()
     for t in tasks:
         store.save(t)
+    COPIES.copies.clear()
     sup = Supervisor(
-        store, lambda _t: chat, gh or FakeGitHub(), clock, Limits(), parallel, log=lambda _m: None
+        store,
+        lambda _t: chat,
+        gh or FakeGitHub(),
+        clock,
+        Limits(),
+        parallel,
+        log=lambda _m: None,
+        transcripts=COPIES,
     )
     return sup, store, clock
 
@@ -295,3 +307,66 @@ def test_a_cancelled_task_closes_its_tab_on_the_next_tick_S3_3c() -> None:
         "archive 100",
         "close 100",
     ]
+
+
+def test_the_conversation_is_copied_before_the_chat_is_deleted_S3_3d() -> None:
+    chat = FakeChat(always_pr)
+    sup, _, _ = make(chat, None, 3, task(cleanup="delete"))
+    sup.run()
+    copy = COPIES.load("t000012")
+    assert copy and copy[0].blocks[0].text.startswith("Hi!")
+    tail = [e for e in chat.events if e.startswith(("copy", "delete", "close"))]
+    assert tail == ["copy 100", "delete 100", "close 100"]
+
+
+def test_a_failure_of_our_own_asks_the_chat_to_explain_first_S3_3e() -> None:
+    def respond(text: str, s: Session) -> str:
+        if "what stopped you" in text:
+            return "I could not read the issue: the connector timed out."
+        return "Let me look."
+
+    chat = FakeChat(respond)
+    sup, store, clock = make(chat, None, 3, task())
+    for _ in range(4):
+        sup.tick()
+    t = store.load("t000012")
+    assert t.tab is not None and t.session_url
+    store.save(t.moved(TaskState.FAILED, "ChatError: gave up after 5 recoveries", clock.now()))
+    for _ in range(6):
+        sup.tick()
+        clock.sleep(10)
+    t = store.load("t000012")
+    assert t.explanation == "I could not read the issue: the connector timed out."
+    assert t.tab is None and COPIES.has("t000012")
+
+
+def test_the_chats_own_failure_is_its_explanation_and_nothing_is_asked_S3_3e() -> None:
+    chat = FakeChat(stuck)
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.explanation == "no public specification"
+    assert not any("what stopped you" in m for s in chat.sessions.values() for m in s.sent)
+
+
+def test_a_cancel_asks_nothing_S3_3e() -> None:
+    chat = FakeChat(lambda n, t: None)
+    sup, store, _ = make(chat, None, 3, task())
+    for _ in range(3):
+        sup.tick()
+    cancel(store, "t000012", 0)
+    sup.tick()
+    assert store.load("t000012").explanation is None
+    assert not any("what stopped you" in m for s in chat.sessions.values() for m in s.sent)
+
+
+def test_a_forgotten_status_line_is_covered_by_github_S4_5() -> None:
+    gh = FakeGitHub()
+    gh.found = "https://github.com/octo/widgets/pull/18"
+    chat = FakeChat(lambda text, s: "I opened PR #18 for you.")
+    sup, store, _ = make(chat, gh, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    assert t.pr == "https://github.com/octo/widgets/pull/18"
+    assert any(e.reason.startswith("pull request found on GitHub") for e in t.history)

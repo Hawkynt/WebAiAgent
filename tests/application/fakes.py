@@ -10,6 +10,7 @@ from web_ai_agent.domain.issue import IssueSummary
 from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
+from web_ai_agent.domain.transcript import Block, Entry, Kind, Role
 from web_ai_agent.ports import ChatError, TabMissing
 
 _WORD = {
@@ -149,6 +150,18 @@ class FakeChat:
             raise ChatError("Delete not in the chat menu")
         self.events.append(f"{how} {tab}")
 
+    def transcript(self, tab: int, say: str) -> list[Entry]:
+        s = self._session(tab)
+        self.events.append(f"copy {tab}")
+        out: list[Entry] = []
+        for sent, (_, answer) in zip(s.sent, s.answers, strict=False):
+            out.append(Entry(Role.PROMPT, (Block(Kind.TEXT, sent),)))
+            out.append(Entry(Role.ANSWER, (Block(Kind.TEXT, answer),)))
+        return out
+
+    def projects(self, say: str) -> list[str]:
+        return ["GitHub", "Work"]
+
     def _session(self, tab: int) -> Session:
         if tab not in self.tabs:
             raise TabMissing(f"No tab with id: {tab}")
@@ -182,6 +195,7 @@ class FakeGitHub:
         self.ready: list[str] = []
         self.issues: dict[tuple[str, int], tuple[str, str]] = {}
         self.listed: dict[str, list[IssueSummary]] = {}
+        self.found: str | None = None  # S4.5
 
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         return self.issues.get((repo, number), (f"Issue {number}", "body"))
@@ -210,6 +224,29 @@ class FakeGitHub:
 
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         return list(self.listed.get(repo, []))
+
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        return self.found
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        return ["octo/widgets", "octo/gadgets"]
+
+    def open_issue_count(self, repo: str) -> int:
+        return len(self.listed.get(repo, []))
+
+
+class MemoryTranscripts:
+    def __init__(self) -> None:
+        self.copies: dict[str, list[Entry]] = {}
+
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        self.copies[task_id] = entries
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        return self.copies.get(task_id)
+
+    def has(self, task_id: str) -> bool:
+        return task_id in self.copies
 
 
 class MemoryRepos:

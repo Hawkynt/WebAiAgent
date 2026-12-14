@@ -181,3 +181,14 @@ def test_the_later_of_an_old_block_and_a_status_line_counts_S4_1() -> None:
     text = "Status: stuck - no access\n" + block(status="working")
     report = parse_report(text, REPO)
     assert report is not None and report.status is ReportStatus.WORKING
+
+
+def test_a_pr_link_rendered_as_its_number_counts_for_the_tasks_repository() -> None:
+    # chatgpt.com 2026-12-14 shows a pull request link as a chip reading "PR #18".
+    text = "Status: done - PR #18 - Implemented configurable term allowances"
+    report = parse_report(text, REPO)
+    assert report is not None
+    assert report.pr == "https://github.com/octo/widgets/pull/18"
+    assert report.summary == "Implemented configurable term allowances"
+    report = parse_report("Status: updated - #7", REPO)
+    assert report is not None and report.pr == "https://github.com/octo/widgets/pull/7"
