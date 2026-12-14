@@ -1,6 +1,12 @@
 """SPEC §4.1, §4.2 — what is said to the provider."""
 
-from web_ai_agent.domain.prompt import answer_message, nudge_message, review_message, work_prompt
+from web_ai_agent.domain.prompt import (
+    WORDINGS,
+    answer_message,
+    nudge_message,
+    review_message,
+    work_prompt,
+)
 from web_ai_agent.domain.task import Delivery, Task
 
 ISSUE_TASK = Task(
@@ -70,22 +76,37 @@ def test_the_repository_rules_win_over_the_defaults() -> None:
     assert "they win" in work_prompt(ISSUE_TASK)
 
 
-def test_every_follow_up_asks_for_the_status_line() -> None:
-    for message in (
-        nudge_message(),
-        review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3"),
-        answer_message("Take option B."),
-    ):
-        assert "status line" in message
+def _follow_ups(pick: int) -> tuple[str, ...]:
+    return (
+        nudge_message(pick),
+        review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3", pick),
+        answer_message("Take option B.", pick),
+    )
+
+
+def test_every_follow_up_asks_for_the_status_line_in_every_wording() -> None:
+    for pick in range(WORDINGS):
+        for message in _follow_ups(pick):
+            assert "status line" in message.lower(), message
+
+
+def test_follow_ups_come_in_several_wordings_that_keep_their_content_S4_2() -> None:
+    nudges = {nudge_message(pick) for pick in range(WORDINGS)}
+    assert len(nudges) == WORDINGS >= 4
+    reviews = {review_message(["no test changed"], "PR-URL", pick) for pick in range(WORDINGS)}
+    assert len(reviews) == WORDINGS
+    for r in reviews:
+        assert "- no test changed" in r and "PR-URL" in r and "same branch" in r
+    for pick in range(WORDINGS):
+        assert answer_message("Take option B.", pick).startswith("Take option B.")
+    assert nudge_message(WORDINGS) == nudge_message(0)
 
 
 def test_nothing_reads_like_a_tool_wrote_it() -> None:
     messages = (
         work_prompt(ISSUE_TASK),
         work_prompt(TEXT_TASK),
-        nudge_message(),
-        review_message(["no test changed"], "PR-URL"),
-        answer_message("Take option B."),
+        *(m for pick in range(WORDINGS) for m in _follow_ups(pick)),
     )
     for m in messages:
         for marker in ("WEBAIAGENT", "webaiagent", "```", "JSON", "You are a"):

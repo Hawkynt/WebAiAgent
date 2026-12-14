@@ -16,6 +16,7 @@ from tests.application.fakes import (
 from web_ai_agent.application import control
 from web_ai_agent.application.control import cancel
 from web_ai_agent.application.supervisor import Supervisor
+from web_ai_agent.domain.prompt import WORDINGS, nudge_message
 from web_ai_agent.domain.review import Check
 from web_ai_agent.domain.supervision import Limits
 from web_ai_agent.domain.task import Task, TaskState
@@ -143,7 +144,17 @@ def test_a_chat_without_a_result_is_nudged() -> None:
     sup.run()
     t = store.load("t000012")
     assert t.state is TaskState.DONE
-    assert "carry on" in chat.sessions[t.session_url or ""].sent[1]
+    assert chat.sessions[t.session_url or ""].sent[1] in {nudge_message(k) for k in range(WORDINGS)}
+
+
+def test_each_follow_up_takes_the_wording_drawn_for_it_S4() -> None:
+    answers = iter(["Let me look at the code first.", pr_report(7)])
+    chat = FakeChat(lambda text, s: next(answers))
+    sup, store, _ = make(chat, None, 3, task())
+    sup.vary = lambda: 2
+    sup.run()
+    t = store.load("t000012")
+    assert chat.sessions[t.session_url or ""].sent[1] == nudge_message(2)
 
 
 def test_signed_out_pauses_every_task_of_that_chat() -> None:

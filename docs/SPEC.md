@@ -108,7 +108,8 @@ The work prompt is written in English and contains, in this order:
 8. the status line (§4.3), asked for the way a person would: finish each message with it.
 
 The prompt and the follow-ups read as a person's messages: no tool's name, no markers, no code block
-to fill in.
+to fill in. Each follow-up, and the status-line reminder in it, is one of several wordings that
+mean the same, picked at random each time, so a chat does not get the same sentence over and over.
 
 The `$github` connector is attached to the work prompt (§6.3).
 

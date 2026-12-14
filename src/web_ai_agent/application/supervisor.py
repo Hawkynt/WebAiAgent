@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import queue
+import random
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -57,7 +58,9 @@ class Supervisor:
         log: Callable[[str], None] = print,
         tick_seconds: float = TICK_SECONDS,
         transcripts: Transcripts | None = None,
+        vary: Callable[[], int] | None = None,
     ) -> None:
+        self.vary = vary or (lambda: random.randrange(1 << 16))  # S4: a follow-up's wording
         self.transcripts = transcripts or _NoTranscripts()
         self.store = store
         self.chat_for = chat_for
@@ -206,13 +209,13 @@ class Supervisor:
             case TaskState.NEEDS_INPUT if t.pending_answer is not None:
                 return self._send_follow_up(
                     replace(t, pending_answer=None, question=None, nudges=0),
-                    answer_message(t.pending_answer),
+                    answer_message(t.pending_answer, self.vary()),
                     now,
                     "owner answered",
                 )
             case TaskState.PAUSED if t.paused_until is not None and now >= t.paused_until:
                 t = replace(t, paused_until=None, paused_from=None)
-                return self._send_follow_up(t, nudge_message(), now, "pause over")
+                return self._send_follow_up(t, nudge_message(self.vary()), now, "pause over")
         return t
 
     def _open(self, t: Task, now: float) -> Task:
@@ -320,8 +323,9 @@ class Supervisor:
             case Act.RETRY:
                 if chat.retry(tab, self._say(t, "retry the failed answer")):
                     return t.sent(t.last_message, o.answer_id, now)
-                chat.send(tab, nudge_message(), self._say(t, "continue after an error"))
-                return t.sent(nudge_message(), o.answer_id, now)
+                nudge = nudge_message(self.vary())
+                chat.send(tab, nudge, self._say(t, "continue after an error"))
+                return t.sent(nudge, o.answer_id, now)
             case Act.NUDGE:
                 found = self._pr_on_github(t)
                 if found:  # S4.5: the chat forgot its status line, GitHub knows
@@ -330,8 +334,9 @@ class Supervisor:
                         t.moved(TaskState.REVIEWING, f"pull request found on GitHub: {found}", now),
                         review_started_at=now,
                     )
-                chat.send(tab, nudge_message(), self._say(t, d.reason))
-                return t.sent(nudge_message(), o.answer_id, now)
+                nudge = nudge_message(self.vary())
+                chat.send(tab, nudge, self._say(t, d.reason))
+                return t.sent(nudge, o.answer_id, now)
             case Act.REOPEN:
                 assert d.url
                 return replace(t, tab=chat.reopen(d.url, self._say(t, "reopen the lost chat")))
@@ -398,7 +403,7 @@ class Supervisor:
                 )
             t = replace(t, reviews=t.reviews + 1)
             return self._send_follow_up(
-                t, review_message(result.blocking, pr), now, "review findings"
+                t, review_message(result.blocking, pr, self.vary()), now, "review findings"
             )
         if result.pending:
             if now - (t.review_started_at or now) > self.limits.review_max:
