@@ -70,12 +70,20 @@ def _page_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ui", action="store_true", help="supervise without the page")
 
 
+COMMANDS = ("run", "issues", "status", "answer", "resume", "cancel", "ui", "doctor")
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """The arguments; no command at all means `ui` (U0)."""
-    args = parser().parse_args(argv)
-    if args.command is None:  # global options such as --state-dir are kept
-        args = parser().parse_args([*(sys.argv[1:] if argv is None else argv), "ui"])
-    return args
+    """The arguments; without a command, `ui` is meant and takes the options that follow (U0)."""
+    words = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(words) and words[i].startswith("--state-dir"):  # the only global with a value
+        i += 1 if "=" in words[i] else 2
+    if not any(w in ("-h", "--help", "--version") for w in words[: i + 1]) and (
+        i >= len(words) or words[i] not in COMMANDS
+    ):
+        words.insert(i, "ui")
+    return parser().parse_args(words)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -85,7 +93,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version=f"webaiagent {__version__}")
     p.add_argument("--state-dir", type=Path, help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="command")
+    sub = p.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="work issues given as owner/repo#n, or a text issue")
     run.add_argument("issues", nargs="*", metavar="owner/repo#n")

@@ -14,6 +14,11 @@ def test_global_options_survive_the_implied_ui() -> None:
     assert args.command == "ui" and str(args.state_dir) == "/x"
 
 
+def test_the_pages_own_options_work_without_naming_it() -> None:
+    args = parse_args(["--state-dir", "/x", "--parallel", "5", "--no-open"])
+    assert args.command == "ui" and args.parallel == 5 and args.no_open
+
+
 def test_ui_opens_the_page_unless_told_not_to() -> None:
     assert not parse_args(["ui"]).no_open
     assert parse_args(["ui", "--no-open"]).no_open
