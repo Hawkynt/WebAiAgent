@@ -237,6 +237,11 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   finish) and the report's summary is kept as a note ("stopped short: …"), instead of asking the
   owner. Seen on PNGCrushCS 2026-12-13: a codec blocked by an unpublished specification, reported
   `working` again after every nudge.
+- **S5.12b** **Given** a `working` report that names a pull request **and** says only that its
+  checks are still running (CI, checks, smoke, build or tests pending, running, queued, in progress or
+  waiting), **then** that pull request is reviewed at once, without a nudge: the review (§7) waits for
+  the checks and sends failures back. A chat cannot wait for CI itself; nudging it only had it
+  re-check and report `working` again (PB-Compiler, 2026-12-14).
 
 ## 6. Browser and provider
 

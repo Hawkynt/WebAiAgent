@@ -6,6 +6,7 @@ supervisor carries the decision out through the adapters.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -175,6 +176,20 @@ def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task,
     return _recovery(task, o.can_retry, "the answer vanished", limits)
 
 
+_CHECKS = r"\b(?:ci|checks?|smoke|workflows?|build|tests?)\b"
+_WAITING = r"\b(?:pending|running|queued|in progress|waiting|not finished|not yet finished)\b"
+_WAITS = re.compile(rf"{_CHECKS}[^.;]*{_WAITING}|{_WAITING}[^.;]*{_CHECKS}", re.IGNORECASE)
+_LEFT = re.compile(
+    r"\b(?:remaining|left|todo|to do|still (?:to|need)|missing|not (?:yet )?implemented)\b",
+    re.IGNORECASE,
+)
+
+
+def waits_for_checks(summary: str) -> bool:
+    """S5.12b: a working summary that only waits for the pull request's checks."""
+    return bool(_WAITS.search(summary)) and not _LEFT.search(_WAITS.sub("", summary))
+
+
 def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[Task, Decision]:
     """S5.12: what the report at the end of a complete answer means."""
     report = parse_report(answer, task.repo, also=(task.head_repo,))
@@ -192,6 +207,8 @@ def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[T
                 return task, Decision(Act.FAIL, report.reason or "the chat reports a failure")
     if report is not None and report.status is ReportStatus.WORKING and report.pr:
         task = replace(task, pr=report.pr)  # remembered for S5.12a
+        if waits_for_checks(report.summary or ""):  # S5.12b
+            return replace(task, nudges=0), Decision(Act.REVIEW, f"checks running: {report.pr}")
     if task.nudges >= limits.max_nudges:
         if task.pr:
             # S5.12a: a draft that will not get further is reviewed as it stands.

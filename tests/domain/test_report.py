@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from web_ai_agent.domain.report import ReportStatus, parse_report
 
 REPO = "octo/widgets"
@@ -192,3 +194,21 @@ def test_a_pr_link_rendered_as_its_number_counts_for_the_tasks_repository() -> N
     assert report.summary == "Implemented configurable term allowances"
     report = parse_report("Status: updated - #7", REPO)
     assert report is not None and report.pr == "https://github.com/octo/widgets/pull/7"
+
+
+@pytest.mark.parametrize(("word", "status"), [("working", "working"), ("stuck", "failed")])
+def test_a_working_or_stuck_line_keeps_the_pull_request_it_names_S4_1(
+    word: str, status: str
+) -> None:
+    r = parse_report(
+        f"Status: {word} - https://github.com/octo/widgets/pull/7 - CI still running.",
+        "octo/widgets",
+    )
+    assert r is not None
+    assert (r.status.value, r.pr) == (status, "https://github.com/octo/widgets/pull/7")
+    assert (r.summary or r.reason) == "CI still running."
+
+
+def test_a_working_line_ignores_another_repositorys_pull_request_S4_1() -> None:
+    r = parse_report("Status: working - see https://github.com/x/y/pull/1 first", "octo/widgets")
+    assert r is not None and r.pr is None

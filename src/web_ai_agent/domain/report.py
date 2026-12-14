@@ -132,17 +132,21 @@ def _status_line(text: str, at: int, word: str, repo: str, repos: set[str]) -> R
             pr = f"https://github.com/{repo}/pull/{m.group(1)}"
         else:
             pr = _lone_pr(text, repos)
-        if m:
-            value = (
-                _SEPARATOR.sub("", value[: m.start()]) + " " + _SEPARATOR.sub("", value[m.end() :])
-            )
-            value = value.strip()
+    else:  # S4.1: a working or stuck line may name the pull request it left behind
+        m = _PR_URL.search(value)
+        if m and m.group(1).lower() in repos:
+            pr = normalize_pr(m.group(0))
+        else:
+            m = None
+    if m:
+        value = _SEPARATOR.sub("", value[: m.start()]) + " " + _SEPARATOR.sub("", value[m.end() :])
+        value = value.strip()
     text_or_none = value or None
     match status:
         case ReportStatus.NEEDS_INPUT:
             return Report(status, question=text_or_none)
         case ReportStatus.FAILED:
-            return Report(status, reason=text_or_none)
+            return Report(status, pr=pr, reason=text_or_none)
         case _:
             return Report(status, pr=pr, summary=text_or_none)
 

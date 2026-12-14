@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from web_ai_agent.domain.report import BEGIN, END
 from web_ai_agent.domain.supervision import Act, Limits, Look, Observation, after_answer, decide
 from web_ai_agent.domain.task import Task, TaskState
@@ -243,3 +245,25 @@ def test_loading_waits_then_reloads_when_it_lasts_too_long() -> None:
     t, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
     assert d.act is Act.RELOAD
     assert t.recoveries == 1
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "corrective commits compile successfully; Smoke tests still running.",
+        "CI still running; no new failures reported.",
+        "pending CI completion.",
+        "Both reported failures addressed; Release build passed, smoke tests pending.",
+    ],
+)
+def test_a_working_report_waiting_only_for_ci_is_reviewed_at_once_S5_12b(summary: str) -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(working(), f"All pushed.\nStatus: working - {pr} - {summary}", L, T0)
+    assert (d.act, t.pr, t.nudges) == (Act.REVIEW, pr, 0)
+
+
+def test_a_working_report_with_work_left_is_still_nudged_S5_12b() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    answer = f"Status: working - {pr} - Remaining format variants and CI validation."
+    _, d = after_answer(working(), answer, L, T0)
+    assert d.act is Act.NUDGE
