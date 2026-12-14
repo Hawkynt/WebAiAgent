@@ -95,11 +95,12 @@ uv tool install git+https://github.com/Hawkynt/WebAiAgent
 ## 🚀 Quick start
 
 ```bash
-webaiagent ui --open                               # the page on http://127.0.0.1:8766/
-webaiagent ui --demo --open                        # the same page on invented data
+webaiagent                                         # opens the page on http://127.0.0.1:8766/
+webaiagent ui --demo                               # the same page on invented data
 webaiagent doctor                                  # bridge, browsers, gh
 webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi --model GPT-6.2 --thinking high
 webaiagent issues owner/repo --label good-first-issue --limit 3 --parallel 3
+# run, issues and resume open the page too while they work (--no-ui to leave it out)
 webaiagent run --repo owner/repo --text "Add a --json flag to the status command" --file-issue
 webaiagent status
 webaiagent answer t3f9a1c "Option B, keep the old flag as an alias."

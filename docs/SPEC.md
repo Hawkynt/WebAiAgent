@@ -349,9 +349,9 @@ The review reads the pull request through `gh` and yields findings, each **block
 | `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
-| `webaiagent ui [--port P] [--bridge-port B] [--parallel N] [--open] [--demo]` | the local page and, while it runs, the supervisor (§9) |
+| `webaiagent [ui] [--port P] [--bridge-port B] [--parallel N] [--no-open] [--demo]` | the local page, opened in the browser, and while it runs the supervisor (§9) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
-| `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
+| `webaiagent resume [task…] [--watch]` (`run`, `issues`, `resume`, `answer` also take `--ui-port P` and `--no-ui`, U0) | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
 | `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
 
@@ -360,9 +360,14 @@ usage error.
 
 ## 9. Local UI
 
-`webaiagent ui` serves a page on `127.0.0.1` (`--port`, default 8766; `--open` opens it in the
-default browser) and runs the supervisor inside the same process (`resume --watch` semantics), so
-work started from the page is picked up at once. While another `webaiagent` holds the supervisor lock,
+`webaiagent ui` — and `webaiagent` on its own — serves a page on `127.0.0.1` (`--port`, default
+8766), opens it in the default browser (`--no-open` does not) and runs the supervisor inside the same
+process (`resume --watch` semantics), so work started from the page is picked up at once.
+
+- **U0 The page comes along.** `run`, `issues`, `resume` and `answer` serve the same page while they
+  supervise (`--ui-port`, default 8766) and open it; `--no-ui` leaves it out. When that port is taken
+  (most likely by a running `ui`), they open the page there and carry on.
+ While another `webaiagent` holds the supervisor lock,
 the page shows that and takes the lock over once it is free. The page arrives with the current state
 inlined (and the issues of `?repo=`), so it renders without waiting.
 

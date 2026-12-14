@@ -10,6 +10,7 @@ import time
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .adapters.bridge import Bridge
@@ -63,6 +64,20 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _page_options(p: argparse.ArgumentParser) -> None:
+    """U0: the page comes along while a command supervises."""
+    p.add_argument("--ui-port", type=int, default=8766, help="page port (default 8766)")
+    p.add_argument("--no-ui", action="store_true", help="supervise without the page")
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """The arguments; no command at all means `ui` (U0)."""
+    args = parser().parse_args(argv)
+    if args.command is None:  # global options such as --state-dir are kept
+        args = parser().parse_args([*(sys.argv[1:] if argv is None else argv), "ui"])
+    return args
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="webaiagent",
@@ -70,7 +85,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version=f"webaiagent {__version__}")
     p.add_argument("--state-dir", type=Path, help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="command", required=True)
+    sub = p.add_subparsers(dest="command")
 
     run = sub.add_parser("run", help="work issues given as owner/repo#n, or a text issue")
     run.add_argument("issues", nargs="*", metavar="owner/repo#n")
@@ -82,12 +97,14 @@ def parser() -> argparse.ArgumentParser:
         "--file-issue", action="store_true", help="file the text issue on GitHub first"
     )
     _task_options(run)
+    _page_options(run)
 
     issues = sub.add_parser("issues", help="work the open issues of a repository")
     issues.add_argument("repo", metavar="owner/repo")
     issues.add_argument("--label", help="only issues with this label")
     issues.add_argument("--limit", type=int, default=5, help="at most this many (default 5)")
     _task_options(issues)
+    _page_options(issues)
 
     status = sub.add_parser("status", help="show the tasks")
     status.add_argument("task", nargs="?")
@@ -95,12 +112,14 @@ def parser() -> argparse.ArgumentParser:
     answer = sub.add_parser("answer", help="answer a task's question")
     answer.add_argument("task")
     answer.add_argument("text")
+    _page_options(answer)
 
     resume = sub.add_parser("resume", help="supervise the unsettled tasks again")
     resume.add_argument("tasks", nargs="*")
     resume.add_argument("--watch", action="store_true", help="keep running when all are settled")
     resume.add_argument("--parallel", type=int, default=3)
     resume.add_argument("--port", type=int, default=8765)
+    _page_options(resume)
 
     cancel = sub.add_parser("cancel", help="give up a task")
     cancel.add_argument("task")
@@ -109,7 +128,8 @@ def parser() -> argparse.ArgumentParser:
     ui.add_argument("--port", type=int, default=8766, help="page port (default 8766)")
     ui.add_argument("--bridge-port", type=int, default=8765, help="bridge port (default 8765)")
     ui.add_argument("--parallel", type=int, default=3, help="tasks at once (default 3)")
-    ui.add_argument("--open", action="store_true", help="open the page in the default browser")
+    ui.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
+    ui.add_argument("--open", action="store_true", help=argparse.SUPPRESS)  # the default now
     ui.add_argument("--demo", action="store_true", help="invented data; nothing is sent")
 
     doctor = sub.add_parser("doctor", help="check the bridge, the browsers and gh")
@@ -185,6 +205,12 @@ def _supervise(
         print(f"a supervisor is already running (pid {lock.holder()}); it takes the tasks over")
         return EXIT_OK
     sup = Supervisor(store, _chats(args.port), GhCli(), RealClock(), parallel=args.parallel)
+    server = None
+    if not getattr(args, "no_ui", True):
+        what = f"supervising, {args.parallel} at once"
+        server = _page(
+            args.ui_port, store, args.state_dir, sup.post, lambda: _info(args.port, what)
+        )
     try:
         sup.run(watch=watch)
     except KeyboardInterrupt:
@@ -192,6 +218,9 @@ def _supervise(
         return EXIT_UNSETTLED
     finally:
         lock.release()
+        if server is not None:
+            server.shutdown()
+            server.server_close()
     mine = [store.load(i) for i in ids]
     _print(mine)
     return EXIT_OK if all(t.state is TaskState.DONE for t in mine) else EXIT_UNSETTLED
@@ -228,6 +257,49 @@ def doctor(port: int) -> int:
     print("gh: logged in" if gh.returncode == 0 else "gh: not logged in (`gh auth login`)")
     ok &= gh.returncode == 0
     return EXIT_OK if ok else EXIT_UNSETTLED
+
+
+def _info(bridge_port: int, what: str) -> dict[str, object]:
+    try:
+        found = browsers(bridge_port)
+    except OSError:
+        found = []
+    banner = "" if found else f"The aishell bridge on port {bridge_port} does not answer."
+    return {"supervisor": what, "browsers": found, "banner": banner}
+
+
+def _page(
+    port: int,
+    store: FileStore,
+    root: Path | None,
+    post: Callable[[Callable[[], None]], None],
+    info: Callable[[], dict[str, object]],
+) -> Any:
+    """U0: serve the page beside a supervising command and open it; a taken port most likely
+    is a running `ui`, so that page is opened instead."""
+    import threading
+    import webbrowser
+
+    from .adapters.store import RepoList
+    from .adapters.web import make_server
+    from .application.ui import UiService
+
+    gh = GhCli()
+    service = UiService(
+        store, RepoList(root), gh, TaskFactory(gh, time.time), post, time.time, info
+    )
+    try:
+        server = make_server(service, port)
+    except OSError:
+        url = f"http://127.0.0.1:{port}/"
+        print(f"the page is already served on {url}")
+        webbrowser.open(url)
+        return None
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    threading.Thread(target=server.serve_forever, name="page", daemon=True).start()
+    print(f"WebAiAgent page on {url}")
+    webbrowser.open(url)
+    return server
 
 
 def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | None) -> int:
@@ -300,7 +372,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
         return EXIT_USAGE
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"WebAiAgent on {url}  (Ctrl+C stops it; unsettled tasks go on with `resume`)")
-    if args.open:
+    if not args.no_open:
         webbrowser.open(url)
     try:
         server.serve_forever()
@@ -316,7 +388,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    args = parse_args(argv)
     root = args.state_dir
     store, lock = FileStore(root), Lock(root)
     match args.command:
