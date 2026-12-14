@@ -11,7 +11,7 @@ from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
 from web_ai_agent.domain.transcript import Block, Entry, Kind, Role
-from web_ai_agent.ports import ChatError, NoBrowserChosen, TabMissing
+from web_ai_agent.ports import ChatError, GitHubUnreachable, NoBrowserChosen, TabMissing
 
 _WORD = {
     "pr-opened": "done",
@@ -199,6 +199,7 @@ class FakeGitHub:
         self.issues: dict[tuple[str, int], tuple[str, str]] = {}
         self.listed: dict[str, list[IssueSummary]] = {}
         self.found: str | None = None  # S4.5
+        self.away = 0  # S5.8: this many calls fail as if GitHub were unreachable
 
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         return self.issues.get((repo, number), (f"Issue {number}", "body"))
@@ -216,6 +217,9 @@ class FakeGitHub:
         return 99
 
     def pull_request(self, url: str) -> PullRequestFacts:
+        if self.away:
+            self.away -= 1
+            raise GitHubUnreachable("net/http: TLS handshake timeout")
         seq = self.prs.get(url) or [good_pr(url)]
         return seq.pop(0) if len(seq) > 1 else seq[0]
 

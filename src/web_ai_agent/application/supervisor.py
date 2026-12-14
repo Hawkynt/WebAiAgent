@@ -23,6 +23,8 @@ from ..ports import (
     Chat,
     Clock,
     GitHub,
+    GitHubError,
+    GitHubUnreachable,
     NoBrowserChosen,
     Store,
     TabMissing,
@@ -165,19 +167,26 @@ class Supervisor:
                 self.limits.backoff_max, t.backoff * 2 if t.backoff else self.limits.backoff_start
             )
             return replace(t, backoff=backoff, backoff_until=now + backoff, reason=str(e))
+        except GitHubUnreachable as e:
+            backoff = min(
+                self.limits.backoff_max, t.backoff * 2 if t.backoff else self.limits.backoff_start
+            )
+            reason = f"GitHub not reachable, retrying: {e}"
+            return replace(t, backoff=backoff, backoff_until=now + backoff, reason=reason)
         except TabMissing:
             if t.state in (TaskState.OPENING, TaskState.PROMPTING):
                 return replace(t.moved(TaskState.OPENING, "tab lost while opening", now), tab=None)
             return t
         except Exception as e:  # S5.2: a failure in one task never stops another
+            what = f"GitHub: {e}" if isinstance(e, GitHubError) else f"{type(e).__name__}: {e}"
             if t.recoveries >= self.limits.max_recoveries:
-                return t.moved(TaskState.FAILED, f"{type(e).__name__}: {e}", now)
+                return t.moved(TaskState.FAILED, what, now)
             backoff = self.limits.backoff_start * (2**t.recoveries)
             return replace(
                 t,
                 recoveries=t.recoveries + 1,
                 backoff_until=now + backoff,
-                reason=f"{type(e).__name__}: {e} (recovery {t.recoveries + 1})",
+                reason=f"{what} (recovery {t.recoveries + 1})",
             )
 
     def _advance(self, t: Task, now: float) -> Task:

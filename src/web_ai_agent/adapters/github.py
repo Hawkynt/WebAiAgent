@@ -11,6 +11,7 @@ from typing import Any
 
 from ..domain.issue import IssueSummary
 from ..domain.review import Check, Commit, PullRequestFacts
+from ..ports import GitHubError, GitHubUnreachable
 
 Runner = Callable[[Sequence[str]], str]
 
@@ -21,10 +22,24 @@ _REF = re.compile(r"(?<![\w/])#(\d+)\b")
 _FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 
 
+# gh failing on the network rather than on the request (S5.8)
+_AWAY = re.compile(
+    r"timeout|timed out|deadline exceeded|connection reset|connection refused|no such host"
+    r"|could not resolve host|network is unreachable|unexpected EOF|HTTP 50[234]\b|dial tcp",
+    re.IGNORECASE,
+)
+
+
+def raise_for(what: str, code: int, output: str) -> None:
+    """The error for a failed `gh` call: GitHub away, or anything else (S5.8)."""
+    text = f"gh {what}: {output.strip()}"
+    raise (GitHubUnreachable if _AWAY.search(output) else GitHubError)(text)
+
+
 def run_gh(args: Sequence[str]) -> str:
     done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(args[:3])}: {done.stderr.strip() or done.stdout.strip()}")
+        raise_for(" ".join(args[:3]), done.returncode, done.stderr.strip() or done.stdout.strip())
     return done.stdout
 
 
@@ -118,7 +133,7 @@ class GhCli:
         out = self.run(["issue", "create", "-R", repo, "--title", title, "--body", body]).strip()
         m = _ISSUE_URL.search(out)
         if not m:
-            raise RuntimeError(f"gh issue create gave no issue URL: {out!r}")
+            raise GitHubError(f"gh issue create gave no issue URL: {out!r}")
         return int(m.group(1))
 
     def pull_request(self, url: str) -> PullRequestFacts:
@@ -129,7 +144,7 @@ class GhCli:
         view = self._json("pr", "view", url, "--json", fields)
         m = _PR_URL.search(url)
         if not m:
-            raise RuntimeError(f"not a pull request URL: {url}")
+            raise GitHubError(f"not a pull request URL: {url}")
         commits = self._json("api", f"repos/{m.group(1)}/pulls/{m.group(2)}/commits")
         return facts_from(url, view, commits)
 

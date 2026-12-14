@@ -3,7 +3,16 @@
 import json
 from collections.abc import Sequence
 
-from web_ai_agent.adapters.github import GhCli, check_state, facts_from, referenced_issues
+import pytest
+
+from web_ai_agent.adapters.github import (
+    GhCli,
+    check_state,
+    facts_from,
+    raise_for,
+    referenced_issues,
+)
+from web_ai_agent.ports import GitHubError, GitHubUnreachable
 
 URL = "https://github.com/octo/widgets/pull/3"
 VIEW = {
@@ -171,3 +180,24 @@ def test_the_open_issue_count_comes_from_graphql_U1() -> None:
     gh = Gh({"api graphql": {"data": {"repository": {"issues": {"totalCount": 42}}}}})
     assert GhCli(gh).open_issue_count("octo/widgets") == 42
     assert any("owner=octo" in c for c in gh.calls[0])
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        'Get "https://api.github.com/repos/o/r/pulls/4/commits": net/http: TLS handshake timeout',
+        "error connecting to api.github.com: dial tcp: lookup api.github.com: no such host",
+        "read tcp 10.0.0.2:5->140.82.1.1:443: read: connection reset by peer",
+        "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+        "context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
+    ],
+)
+def test_gh_failing_on_the_network_is_github_unreachable_S5_8(stderr: str) -> None:
+    with pytest.raises(GitHubUnreachable):
+        raise_for("api repos/o/r", 1, stderr)
+
+
+def test_any_other_gh_failure_is_a_github_error_S5_8() -> None:
+    with pytest.raises(GitHubError, match="GraphQL: Could not resolve to a Repository") as e:
+        raise_for("api graphql", 1, "GraphQL: Could not resolve to a Repository")
+    assert not isinstance(e.value, GitHubUnreachable)

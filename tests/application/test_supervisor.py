@@ -387,3 +387,17 @@ def test_without_a_chosen_browser_the_task_pauses_until_resumed_with_one_S5_9a()
     control.resume(store, "t000012", 0, browser="vivaldi")
     t = store.load("t000012")
     assert (t.state, t.browser) == (TaskState.OPENING, "vivaldi")
+
+
+def test_github_away_makes_a_task_wait_without_counting_a_recovery_S5_8() -> None:
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.away = 3
+    gh.prs[url] = [good_pr(url)]
+    sup, store, clock = make(FakeChat(always_pr), gh, 3, task())
+    for _ in range(30):
+        sup.tick()
+        clock.t += 400
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert (t.recoveries, gh.away) == (0, 0)

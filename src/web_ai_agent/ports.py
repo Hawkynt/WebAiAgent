@@ -20,6 +20,14 @@ class NoBrowserChosen(BridgeUnreachable):
     """Several browsers are connected and the task names none (S5.9a)."""
 
 
+class GitHubError(RuntimeError):
+    """`gh` failed (S5.8)."""
+
+
+class GitHubUnreachable(GitHubError):
+    """`gh` could not reach GitHub: the network, not the request (S5.8)."""
+
+
 class TabMissing(Exception):
     """The session's tab no longer exists."""
 
