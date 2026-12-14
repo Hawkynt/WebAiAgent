@@ -29,6 +29,7 @@ class WorkOptions:
     thinking: str | None = None
     project: str | None = None
     cleanup: str = "keep"
+    park: bool = False
 
     @staticmethod
     def from_json(data: dict[str, Any]) -> WorkOptions:
@@ -48,6 +49,7 @@ class WorkOptions:
             thinking=thinking.lower() if thinking else None,
             project=text("project"),
             cleanup=_cleanup(text("cleanup")),
+            park=bool(data.get("park")),
         )
 
 
@@ -75,6 +77,7 @@ class TaskFactory:
             thinking=options.thinking,
             project=options.project,
             cleanup=options.cleanup,
+            park=options.park,
             **kw,
         )
 

@@ -91,6 +91,7 @@ class Task:
     thinking: str | None = None
     project: str | None = None  # S3.3b
     cleanup: str = "keep"  # S3.3c: keep | archive | delete
+    park: bool = False  # S3.3f: close the tab while the answer runs (S5.13)
     ready_when_done: bool = False
     commit_style: str = "house"
 
@@ -116,6 +117,7 @@ class Task:
     nudges: int = 0
     reviews: int = 0
     backoff_until: float | None = None
+    parked_until: float | None = None  # S5.13: no tab until then
     backoff: float = 0.0
 
     # Result

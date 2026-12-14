@@ -103,6 +103,9 @@ class FakeChat:
     def reopen(self, url: str, say: str) -> int:
         return self.open(url, say)
 
+    def wait_shown(self, tab: int, say: str) -> None:
+        self._session(tab)
+
     def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
         self.events.append(f"choose {tab} {model} {thinking}")
 

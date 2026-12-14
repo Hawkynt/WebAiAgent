@@ -112,6 +112,7 @@ def task_row(task: Task, now: float) -> dict[str, Any]:
         "thinking": task.thinking,
         "project": task.project,
         "cleanup": task.cleanup,
+        "park": task.park,
         "created_at": task.created_at,
         "actions": actions(task),
         "why": "\n\n".join(p for p in (task.reason, explanation) if p)

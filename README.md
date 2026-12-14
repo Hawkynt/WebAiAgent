@@ -74,7 +74,8 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
   task.
 - **Projects and a tidy history** — `--project "My project"` opens the chats in a ChatGPT project;
   `--cleanup archive|delete` removes a finished task's chat from the recent list, done or failed;
-  every finished task closes its tab.
+  every finished task closes its tab. `--park` (the basket's "close tabs while it works") closes a
+  chat's tab while ChatGPT answers and looks again every three minutes.
 - **Many at once** — `--parallel N` chats side by side, the rest queued.
 - **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
   messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser

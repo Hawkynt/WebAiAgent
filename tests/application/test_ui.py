@@ -98,9 +98,10 @@ def test_work_creates_one_queued_task_per_basket_item_with_the_options_U4() -> N
             {"repo": "octo/widgets", "number": 4, "title": "Sort"},
             {"repo": "octo/widgets", "title": "Dark theme", "text": "follow the system"},
         ],
-        {"model": "GPT-6", "thinking": "Medium", "browser": "vivaldi"},
+        {"model": "GPT-6", "thinking": "Medium", "browser": "vivaldi", "park": True},
     )
     assert result["errors"] == []
+    assert all(t.park for t in store.all())
     tasks = sorted(store.all(), key=lambda t: t.issue or 0)
     assert [(t.issue, t.issue_title, t.state) for t in tasks] == [
         (None, "Dark theme", TaskState.QUEUED),

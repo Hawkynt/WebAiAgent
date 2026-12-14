@@ -267,3 +267,32 @@ def test_a_working_report_with_work_left_is_still_nudged_S5_12b() -> None:
     answer = f"Status: working - {pr} - Remaining format variants and CI validation."
     _, d = after_answer(working(), answer, L, T0)
     assert d.act is Act.NUDGE
+
+
+def test_a_temporary_chat_address_is_not_taken_as_the_session_url_S5_6() -> None:
+    o = Observation(
+        Look.GENERATING, answer_id="a1", url="https://chatgpt.com/c/local-chatgpt%3A10a9"
+    )
+    t, _ = decide(working(), o, T0, L)
+    assert t.session_url is None
+    real = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t, _ = decide(t, Observation(Look.GENERATING, answer_id="a1", url=real), T0, L)
+    assert t.session_url == real
+
+
+def test_a_parking_task_closes_its_tab_once_the_answer_runs_S5_13() -> None:
+    url = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t = replace(working(), park=True, session_url=url)
+    o = Observation(Look.GENERATING, answer_id="a1", url=url)
+    t, d = decide(t, o, T0, L)
+    assert d.act is Act.WAIT
+    t, d = decide(t, o, T0 + L.park_after + 1, L)
+    assert d.act is Act.PARK
+    assert d.until == T0 + L.park_after + 1 + L.park_wait
+
+
+def test_a_task_that_does_not_park_keeps_its_tab_S5_13() -> None:
+    url = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t = replace(working(), session_url=url, generating_since=T0)
+    _, d = decide(t, Observation(Look.GENERATING, answer_id="a1", url=url), T0 + 600, L)
+    assert d.act is Act.WAIT

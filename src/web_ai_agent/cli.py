@@ -62,6 +62,11 @@ def _task_options(p: argparse.ArgumentParser) -> None:
         default="keep",
         help="what becomes of a done task's chat (default keep; failed tasks keep theirs)",
     )
+    p.add_argument(
+        "--park",
+        action="store_true",
+        help="close a chat's tab while it answers and look again every few minutes",
+    )
 
 
 def _page_options(p: argparse.ArgumentParser) -> None:
@@ -174,6 +179,7 @@ def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
         thinking=args.thinking,
         project=args.project,
         cleanup=args.cleanup,
+        park=args.park,
     )
 
 

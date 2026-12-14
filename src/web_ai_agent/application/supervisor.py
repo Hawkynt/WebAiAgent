@@ -124,7 +124,7 @@ class Supervisor:
             t = before
             if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
                 t = self._step(t)
-            if t.state.settled and t.tab is not None:  # S3.3c: failed or cancelled
+            if t.state.settled and (t.tab is not None or t.parked_until is not None):  # S3.3c
                 t = self._settle(t)
             if t is not before:
                 self._save(t)
@@ -263,15 +263,22 @@ class Supervisor:
                     t = replace(t, notes=(*t.notes, "the chat did not explain in time"))
             except Exception as e:  # an explanation is worth a try, not a stuck task
                 t = replace(t, notes=(*t.notes, f"no explanation: {type(e).__name__}: {e}"))
-        return replace(self._clean_up(t), tab=None)
+        return replace(self._clean_up(t), tab=None, parked_until=None)
 
     def _clean_up(self, t: Task) -> Task:
         """Copy the conversation (S3.3d), archive or delete the settled task's chat if asked to
         (S3.3c), then close its tab."""
         tab = t.tab
+        chat = self.chat_for(t)
+        if tab is None and t.park and t.session_url and t.cleanup != "keep":  # S5.13
+            try:
+                tab = chat.reopen(t.session_url, self._say(t, "reopen the chat to clean it up"))
+                chat.wait_shown(tab, self._say(t, "wait for the chat"))
+            except Exception as e:
+                return replace(t, notes=(*t.notes, f"chat not {t.cleanup}d: {e}"))
+            t = replace(t, tab=tab)
         if tab is None:
             return t
-        chat = self.chat_for(t)
         if t.session_url:
             try:
                 self.transcripts.save(t.id, chat.transcript(tab, self._say(t, "copy the chat")))
@@ -298,7 +305,13 @@ class Supervisor:
 
     def _work(self, t: Task, now: float) -> Task:
         chat = self.chat_for(t)
-        assert t.tab is not None
+        if t.tab is None:  # S5.13: parked
+            if t.parked_until is not None and now < t.parked_until:
+                return t
+            if not t.session_url:
+                return t.moved(TaskState.OPENING, "no chat to look at: starting over", now)
+            tab = chat.reopen(t.session_url, self._say(t, "look at the parked chat again"))
+            return replace(t, tab=tab, parked_until=None, reason="looking at the chat again")
         o = chat.observe(t.tab, self._say(t, "watch the answer"))
         t, d = decide(t, o, now, self.limits)
         return self._carry_out(t, d, o, now)
@@ -337,6 +350,9 @@ class Supervisor:
                 nudge = nudge_message(self.vary())
                 chat.send(tab, nudge, self._say(t, d.reason))
                 return t.sent(nudge, o.answer_id, now)
+            case Act.PARK:  # S5.13
+                chat.close(tab, self._say(t, "close the tab while the chat answers"))
+                return replace(t, tab=None, parked_until=d.until, reason=d.reason)
             case Act.REOPEN:
                 assert d.url
                 return replace(t, tab=chat.reopen(d.url, self._say(t, "reopen the lost chat")))

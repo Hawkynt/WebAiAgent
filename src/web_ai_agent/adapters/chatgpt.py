@@ -414,6 +414,10 @@ class ChatGpt:
     def reopen(self, url: str, say: str) -> int:
         return self.open(url, say)
 
+    def wait_shown(self, tab: int, say: str) -> None:
+        # A reopened conversation draws its turns well after its composer (~35 s, §6.3).
+        self._wait(tab, "last_turn", 90_000, say)
+
     def enter_project(self, tab: int, project: str, say: str) -> None:
         """Start the chat inside a ChatGPT project (SPEC §6.5)."""
         quoted = project.replace("\\", "\\\\").replace('"', '\\"')

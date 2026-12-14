@@ -412,3 +412,33 @@ def test_github_away_makes_a_task_wait_without_counting_a_recovery_S5_8() -> Non
     t = store.load("t000012")
     assert t.state is TaskState.DONE, t.history
     assert (t.recoveries, gh.away) == (0, 0)
+
+
+def test_a_parking_task_closes_its_tab_while_the_chat_answers_and_looks_again_later_S5_13() -> None:
+    chat = FakeChat(always_pr, generating_ticks=6)
+    sup, store, _ = make(chat, None, 3, task(park=True))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE
+    url = t.session_url or ""
+    first = int(url.rsplit("/", 1)[1])
+    assert f"close {first}" in chat.events  # parked while generating
+    reopened = [e for e in chat.events if e.startswith("open ") and e.endswith(url)]
+    assert reopened  # looked again at the same chat
+    assert t.parked_until is None
+
+
+def test_a_parked_chat_is_reopened_to_be_cleaned_up_S5_13() -> None:
+    chat = FakeChat(always_pr, generating_ticks=50)
+    sup, store, clock = make(chat, None, 3, task(park=True, cleanup="delete"))
+    for _ in range(40):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+        if store.load("t000012").parked_until:
+            break
+    assert store.load("t000012").tab is None
+    control.cancel(store, "t000012", clock.now())
+    sup.run()
+    assert store.load("t000012").state is TaskState.FAILED
+    assert any(e.startswith("delete ") for e in chat.events)
+    assert not chat.tabs  # no tab left open

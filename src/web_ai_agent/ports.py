@@ -68,6 +68,9 @@ class Chat(Protocol):
     def reopen(self, url: str, say: str) -> int:
         """Open an existing session's URL in a new tab; the tab id."""
 
+    def wait_shown(self, tab: int, say: str) -> None:
+        """Wait until the reopened conversation in `tab` shows its messages."""
+
     def close(self, tab: int, say: str) -> None: ...
 
     def transcript(self, tab: int, say: str) -> list[Entry]:

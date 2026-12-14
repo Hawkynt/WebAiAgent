@@ -53,6 +53,8 @@ class Limits:
     review_poll: float = 60
     review_max: float = 2 * 60 * 60
     explain_max: float = 10 * 60  # S3.3e
+    park_after: float = 20  # S5.13
+    park_wait: float = 3 * 60
 
 
 class Act(StrEnum):
@@ -62,6 +64,7 @@ class Act(StrEnum):
     RETRY = "retry"
     NUDGE = "nudge"
     REOPEN = "reopen"
+    PARK = "park"
     RESTART = "restart"
     RELOAD = "reload"
     PAUSE = "pause"
@@ -100,7 +103,7 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
 
     if o.look is not Look.LOADING and task.loading_since is not None:
         task = replace(task, loading_since=None)
-    if o.url and "/c/" in o.url and o.url != task.session_url:
+    if o.url and "/c/" in o.url and "/c/local-" not in o.url and o.url != task.session_url:
         task = replace(task, session_url=o.url)
 
     match o.look:
@@ -133,6 +136,8 @@ def _generating(task: Task, now: float, limits: Limits) -> tuple[Task, Decision]
     )
     assert task.generating_since is not None
     if now - task.generating_since <= limits.max_turn:
+        if task.park and task.session_url and now - task.generating_since >= limits.park_after:
+            return task, Decision(Act.PARK, "parked while it answers", until=now + limits.park_wait)
         return task, Decision(Act.WAIT, "generating")
     if task.reloaded_at is None:  # S5.11
         return replace(task, reloaded_at=now), Decision(Act.RELOAD, "answer takes too long")

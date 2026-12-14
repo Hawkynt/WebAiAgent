@@ -56,6 +56,8 @@ owner has that browser's port switched on.
   (`--cleanup`): `keep` (default), `archive` (gone from the recent list, kept in the archive) or
   `delete`. Either way its tab is closed: no settled task leaves a tab open. A cleanup that does not
   work is recorded as a note; the task keeps its state.
+- **S3.3f** A task can **park** its chat (`--park`, the basket's "close tabs while it works"): see
+  S5.13. Off by default.
 - **S3.3d** Before a settled task's chat is cleaned up or its tab closed, the conversation is
   **copied** into `<state dir>/transcripts/<task>.json` (§6.6), so it stays readable once the chat is
   gone. A copy that fails is a note.
@@ -208,7 +210,9 @@ renders old turns lazily, so answers are not counted), the text of that answer a
 - **S5.5 Lost message.** **Given** a message was sent and no new answer and no `generating` were seen
   for `sendGraceSeconds` (90), **then** the message is sent again once; a second miss is an `error`.
 - **S5.6 Tab lost.** **Given** `tab-missing`, **then** the session URL is opened in a new tab and the
-  task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`.
+  task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A
+  just-sent chat's temporary address (`/c/local-…`) is not a session URL: reopened, it shows an empty
+  chat (chatgpt.com, 2026-12-14); the real address follows within seconds.
 - **S5.7 Provider error.** **Given** `error`, **then** the provider's retry control is used; when there
   is none, a nudge is sent. After `maxRecoveries` (5) recoveries without a complete answer in between,
   the task fails.
@@ -229,6 +233,13 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   reloaded; this counts as a recovery (S5.7).
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is
   reloaded once; still generating after another 10 min counts as `error`.
+- **S5.13 Parking.** **Given** a task that parks (S3.3f) **and** its answer has been `generating` for
+  `parkAfterSeconds` (20) at a session URL, **then** its tab is closed and the task is **parked**: it
+  stays `working`, without a tab. After `parkSeconds` (180) the session URL is reopened in a
+  background tab and watched as before; an answer still generating parks it again. The answer goes on
+  on the provider's side while no tab shows it (checked on chatgpt.com 2026-12-14: a 120-line answer
+  closed after 6 s was complete when reopened). A follow-up reopens the chat first; so does the
+  cleanup of a settled task whose chat is to be archived or deleted.
 - **S5.12** On a complete answer the report decides: `pr-opened`/`pr-updated` → `reviewing`;
   `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason (and the pull request it names, if any, kept on the task);
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
@@ -444,7 +455,7 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   its own: its first line stands for it, the whole text shows on hover — can be added for any listed
   repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.
-- **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, fork, ready —
+- **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, parking, fork, ready —
   apply to all its items. With several browsers connected a browser must be chosen: *Work* is
   refused without one, and the page remembers the last choice. The project field is a dropdown that
   can be typed into: it lists the chosen browser's ChatGPT projects (read from the sidebar, §6.5)

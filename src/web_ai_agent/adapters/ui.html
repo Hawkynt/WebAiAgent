@@ -209,6 +209,8 @@
       <label>Delivery</label>
       <div><label><input type="checkbox" id="opt-fork"> from my fork</label>
         &nbsp;<label title="Mark the pull request ready once its review is clean"><input type="checkbox" id="opt-ready"> mark ready</label></div>
+      <label>Tabs</label>
+      <div><label title="Close a chat's tab while ChatGPT answers and look again every few minutes; ChatGPT keeps answering without it"><input type="checkbox" id="opt-park"> close tabs while it works</label></div>
     </div>
     <button class="primary" id="work" disabled>▶ Work</button>
   </section>
@@ -613,7 +615,7 @@ $("work").addEventListener("click", async () => {
   const options = {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
-    project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value,
+    project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
   };
   if (!options.browser && (state.browsers || []).length > 1) {
     toast("Choose a browser first: " + state.browsers.join(" and ") + " are connected.");
@@ -667,6 +669,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
   $("opt-ready").checked = !!o.ready;
   $("opt-project").value = o.project || "";
   $("opt-cleanup").value = o.cleanup || "keep";
+  $("opt-park").checked = !!o.park;
 })();
 $("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));
 
@@ -784,7 +787,8 @@ function renderGrid() {
   $("grid").tBodies[0].replaceChildren(...tasks.map((t) => {
     const colour = "var(--s-" + t.colour + ")";
     const settings = [t.project && "project " + t.project, t.model, t.thinking,
-                      t.cleanup !== "keep" && t.cleanup + " when done"].filter(Boolean).join(" · ");
+                      t.cleanup !== "keep" && t.cleanup + " when done",
+                      t.park && "tab closed while it works"].filter(Boolean).join(" · ");
     return el("tr", { style: "background:" + colour, "data-id": t.id },
       el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
