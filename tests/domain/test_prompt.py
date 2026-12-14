@@ -1,7 +1,6 @@
 """SPEC §4.1, §4.2 — what is said to the provider."""
 
 from web_ai_agent.domain.prompt import answer_message, nudge_message, review_message, work_prompt
-from web_ai_agent.domain.report import BEGIN, END
 from web_ai_agent.domain.task import Delivery, Task
 
 ISSUE_TASK = Task(
@@ -42,8 +41,7 @@ def test_the_work_prompt_has_its_parts_in_the_specified_order() -> None:
         "feature/12-sort-widgets-by-name",
         "draft",
         "question",
-        BEGIN,
-        END,
+        "Status: done",
     )
 
 
@@ -72,13 +70,38 @@ def test_the_repository_rules_win_over_the_defaults() -> None:
     assert "they win" in work_prompt(ISSUE_TASK)
 
 
-def test_every_follow_up_asks_for_the_report() -> None:
+def test_every_follow_up_asks_for_the_status_line() -> None:
     for message in (
         nudge_message(),
         review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3"),
         answer_message("Take option B."),
     ):
-        assert BEGIN in message and END in message
+        assert "status line" in message
+
+
+def test_nothing_reads_like_a_tool_wrote_it() -> None:
+    messages = (
+        work_prompt(ISSUE_TASK),
+        work_prompt(TEXT_TASK),
+        nudge_message(),
+        review_message(["no test changed"], "PR-URL"),
+        answer_message("Take option B."),
+    )
+    for m in messages:
+        for marker in ("WEBAIAGENT", "webaiagent", "```", "JSON", "You are a"):
+            assert marker not in m, (marker, m[:80])
+
+
+def test_the_status_line_lists_each_word_the_parser_reads() -> None:
+    p = work_prompt(ISSUE_TASK)
+    for word in (
+        "Status: done",
+        "Status: updated",
+        "Status: question",
+        "Status: stuck",
+        "Status: working",
+    ):
+        assert word in p
 
 
 def test_the_review_message_lists_each_finding_and_keeps_the_branch() -> None:
@@ -104,7 +127,7 @@ def test_the_connectors_limits_are_permitted_and_the_pull_request_stays_a_draft(
 
 
 def test_the_permission_comes_after_the_repository_rules_and_before_the_report() -> None:
-    order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "WEBAIAGENT-REPORT")
+    order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "Status: done")
 
 
 def test_missing_samples_or_oracles_are_not_a_reason_to_ask() -> None:

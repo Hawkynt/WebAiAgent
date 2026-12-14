@@ -12,6 +12,7 @@ from tests.application.fakes import (
     pr_report,
     report,
 )
+from web_ai_agent.application.control import cancel
 from web_ai_agent.application.supervisor import Supervisor
 from web_ai_agent.domain.review import Check
 from web_ai_agent.domain.supervision import Limits
@@ -129,7 +130,7 @@ def test_a_chat_without_a_result_is_nudged() -> None:
     sup.run()
     t = store.load("t000012")
     assert t.state is TaskState.DONE
-    assert "continue" in chat.sessions[t.session_url or ""].sent[1]
+    assert "carry on" in chat.sessions[t.session_url or ""].sent[1]
 
 
 def test_signed_out_pauses_every_task_of_that_chat() -> None:
@@ -242,10 +243,55 @@ def test_a_cleanup_that_fails_is_a_note_and_the_task_stays_done_S3_3c() -> None:
     assert any("not archived" in n for n in t.notes)
 
 
-def test_a_failed_task_keeps_its_chat_S3_3c() -> None:
-    chat = FakeChat(always_pr)
-    chat.fail_attach = True
+def stuck(text: str, s: Session) -> str:
+    return report("status: failed", "reason: no public specification")
+
+
+def test_a_failed_task_is_cleaned_up_and_leaves_no_tab_open_S3_3c() -> None:
+    chat = FakeChat(stuck)
     sup, store, _ = make(chat, None, 3, task(cleanup="delete"))
     sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.FAILED
+    assert t.tab is None
+    assert [e for e in chat.events if e.startswith(("delete", "close"))][-2:] == [
+        "delete 100",
+        "close 100",
+    ]
+
+
+def test_a_failed_task_with_keep_keeps_its_chat_but_closes_its_tab_S3_3c() -> None:
+    chat = FakeChat(stuck)
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
+    assert store.load("t000012").tab is None
+    assert not [e for e in chat.events if e.startswith(("delete", "archive"))]
+    assert chat.events[-1] == "close 100"
+
+
+def test_a_chat_that_cannot_be_prepared_closes_its_tab_every_time_S5_2() -> None:
+    chat = FakeChat(always_pr)
+    chat.fail_attach = True
+    sup, store, _ = make(chat, None, 3, task())
+    sup.run()
     assert store.load("t000012").state is TaskState.FAILED
-    assert not [e for e in chat.events if e.startswith("delete")]
+    opened = [e.split()[1] for e in chat.events if e.startswith("open")]
+    closed = [e.split()[1] for e in chat.events if e.startswith("close")]
+    assert opened and sorted(opened) == sorted(closed)
+    assert not chat.tabs
+
+
+def test_a_cancelled_task_closes_its_tab_on_the_next_tick_S3_3c() -> None:
+    chat = FakeChat(lambda n, t: None)
+    sup, store, _ = make(chat, None, 3, task(cleanup="archive"))
+    sup.tick()
+    sup.tick()
+    sup.tick()
+    assert store.load("t000012").tab is not None
+    cancel(store, "t000012", 0)
+    sup.tick()
+    assert store.load("t000012").tab is None
+    assert [e for e in chat.events if e.startswith(("archive", "close"))][-2:] == [
+        "archive 100",
+        "close 100",
+    ]

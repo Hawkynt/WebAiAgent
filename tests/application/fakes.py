@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 import itertools
-import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from web_ai_agent.domain.issue import IssueSummary
-from web_ai_agent.domain.report import BEGIN, END
 from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
 from web_ai_agent.ports import ChatError, TabMissing
 
+_WORD = {
+    "pr-opened": "done",
+    "pr-updated": "updated",
+    "needs-input": "question",
+    "failed": "stuck",
+    "working": "working",
+}
+
 
 def report(*lines: str) -> str:
-    """An answer ending in a JSON report, built from `key: value` strings; flattened like the
+    """An answer ending in a status line, built from `key: value` strings; flattened like the
     `innerText` of a chat answer that was not laid out."""
-    fields = dict(line.split(": ", 1) for line in lines)
-    return "ChatGPT said:Work done.jsonCopy code" + BEGIN + json.dumps(fields) + END
+    f = dict(line.split(": ", 1) for line in lines)
+    value = " - ".join(v for k, v in f.items() if k != "status")
+    return f"ChatGPT said:Work done.Status: {_WORD[f['status']]} - {value}"
 
 
 def pr_report(n: int, repo: str = "octo/widgets") -> str:

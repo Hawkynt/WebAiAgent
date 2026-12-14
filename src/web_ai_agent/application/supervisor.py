@@ -86,9 +86,14 @@ class Supervisor:
             if t.state is TaskState.QUEUED and running < self.parallel:
                 self._save(t.moved(TaskState.OPENING, "started", self.clock.now()))
                 running += 1
-        for t in self._tasks():
+        for before in self._tasks():
+            t = before
             if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
-                self._save(self._step(t))
+                t = self._step(t)
+            if t.state.settled and t.tab is not None:  # S3.3c: failed or cancelled
+                t = replace(self._clean_up(t), tab=None)
+            if t is not before:
+                self._save(t)
 
     def resume_paused(self, only: set[str] | None = None) -> None:
         """Lift every pause (S5.9: after the owner signed in again)."""
@@ -176,14 +181,19 @@ class Supervisor:
                 chat.close(t.tab, self._say(t, "close the old tab"))
         tab = chat.open(t.chat_url, self._say(t, "open a new chat"))
         t = replace(t, tab=tab, session_url=None)
-        if t.project:
-            chat.enter_project(tab, t.project, self._say(t, f"open project {t.project}"))
-        chat.choose(tab, t.model, t.thinking, self._say(t, "choose the model and thinking"))
-        chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
+        try:
+            if t.project:
+                chat.enter_project(tab, t.project, self._say(t, f"open project {t.project}"))
+            chat.choose(tab, t.model, t.thinking, self._say(t, "choose the model and thinking"))
+            chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
+        except Exception:  # the next attempt opens its own tab: never leave this one behind
+            with contextlib.suppress(Exception):
+                chat.close(tab, self._say(t, "close the tab that could not be prepared"))
+            raise
         return t.moved(TaskState.PROMPTING, "chat open, connector attached", now)
 
     def _clean_up(self, t: Task) -> Task:
-        """Archive or delete the done task's chat if asked to (S3.3c), then close its tab."""
+        """Archive or delete the settled task's chat if asked to (S3.3c), then close its tab."""
         tab = t.tab
         if tab is None:
             return t

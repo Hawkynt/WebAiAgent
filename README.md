@@ -63,8 +63,8 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **Model and thinking** — `--model GPT-6.2 --thinking high` picks them in ChatGPT's own picker per
   task.
 - **Projects and a tidy history** — `--project "My project"` opens the chats in a ChatGPT project;
-  `--cleanup archive|delete` removes a done task's chat from the recent list (a failed one stays, to
-  be looked into).
+  `--cleanup archive|delete` removes a finished task's chat from the recent list, done or failed;
+  every finished task closes its tab.
 - **Many at once** — `--parallel N` chats side by side, the rest queued.
 - **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
   messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser
@@ -136,8 +136,9 @@ stateDiagram-v2
     working --> failed: recoveries used up · chat reports failure
 ```
 
-The chat ends every answer with a small machine-readable report (status, pull request, question);
-that, not guesswork on the prose, decides the next step. The full behaviour is specified in
+The prompts read like a developer's messages, and the chat ends every answer with one plain status
+line (`Status: done - <pull request> - what changed`, or `question`, `stuck`, `working`); that, not
+guesswork on the prose, decides the next step. The full behaviour is specified in
 [docs/SPEC.md](docs/SPEC.md).
 
 ## 🗺️ Roadmap

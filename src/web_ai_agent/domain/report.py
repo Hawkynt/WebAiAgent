@@ -1,4 +1,4 @@
-"""The report a provider ends every answer with (SPEC §4.3)."""
+"""The report a provider ends every answer with: its status line (SPEC §4.3)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,11 @@ END = "END-WEBAIAGENT-REPORT"
 _PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.IGNORECASE)
 _PR_SHORT = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 _KEY = re.compile(r"^([A-Za-z][\w-]*)\s*:\s?(.*)$")
+_STATUS_LINE = re.compile(
+    r"\bstatus\s*:\s*(done|opened|updated|question|stuck|failed|blocked|working)\b",
+    re.IGNORECASE,
+)
+_SEPARATOR = re.compile("^[\\s:\\-\u2013\u2014]+|[\\s\\-\u2013\u2014]+$")
 
 
 class ReportStatus(StrEnum):
@@ -66,8 +71,9 @@ def _fields(body: list[str]) -> dict[str, str]:
     return {k: "\n".join(v) for k, v in fields.items()}
 
 
-def _last_body(text: str) -> str | None:
-    """What lies between the last pair of markers, wherever they are in the text (S4.1)."""
+def _last_body(text: str) -> tuple[str, int] | None:
+    """What lies between the last pair of old-style markers, wherever they are in the text, and
+    where the pair ends (S4.1)."""
     end = text.rfind(END)
     if end < 0:
         return None
@@ -77,7 +83,7 @@ def _last_body(text: str) -> str | None:
         if begin < 0:
             return None
         if text[max(0, begin - 4) : begin] != "END-":
-            return text[begin + len(BEGIN) : end]
+            return text[begin + len(BEGIN) : end], end
 
 
 def _json_fields(body: str) -> dict[str, str] | None:
@@ -95,11 +101,57 @@ def _json_fields(body: str) -> dict[str, str] | None:
     return {str(k).lower(): "" if v is None else str(v) for k, v in data.items()}
 
 
+_WORDS = {
+    "done": ReportStatus.PR_OPENED,
+    "opened": ReportStatus.PR_OPENED,
+    "updated": ReportStatus.PR_UPDATED,
+    "question": ReportStatus.NEEDS_INPUT,
+    "stuck": ReportStatus.FAILED,
+    "failed": ReportStatus.FAILED,
+    "blocked": ReportStatus.FAILED,
+    "working": ReportStatus.WORKING,
+}
+
+
+def _lone_pr(text: str, repos: set[str]) -> str | None:
+    urls = {normalize_pr(m.group(0)) for m in _PR_URL.finditer(text) if m.group(1).lower() in repos}
+    return urls.pop() if len(urls) == 1 else None
+
+
+def _status_line(text: str, at: int, word: str, repos: set[str]) -> Report:
+    """The status line whose word ends at `at`: its value runs to the end of the answer."""
+    status = _WORDS[word.lower()]
+    value = _SEPARATOR.sub("", text[at:].strip())
+    pr = None
+    if status in (ReportStatus.PR_OPENED, ReportStatus.PR_UPDATED):
+        m = _PR_URL.search(value)
+        if m:
+            pr = normalize_pr(m.group(0))
+            value = _SEPARATOR.sub("", value[: m.start()] + value[m.end() :])
+        else:
+            pr = _lone_pr(text, repos)
+    text_or_none = value or None
+    match status:
+        case ReportStatus.NEEDS_INPUT:
+            return Report(status, question=text_or_none)
+        case ReportStatus.FAILED:
+            return Report(status, reason=text_or_none)
+        case _:
+            return Report(status, pr=pr, summary=text_or_none)
+
+
 def parse_report(text: str, repo: str, also: tuple[str, ...] = ()) -> Report | None:
-    """The answer's last report (S4.1), else a lone pull request URL of the task's repository
-    (S4.2), else None."""
-    body = _last_body(text)
-    if body is not None:
+    """The answer's last status line or old-style report block, whichever comes later (S4.1),
+    else a lone pull request URL of the task's repository (S4.2), else None."""
+    repos = {r.lower() for r in (repo, *also)}
+    found = _last_body(text)
+    line = None
+    for line in _STATUS_LINE.finditer(text):  # noqa: B007  the last one counts
+        pass
+    if line is not None and (found is None or line.start() > found[1]):
+        return _status_line(text, line.end(), line.group(1), repos)
+    if found is not None:
+        body = found[0]
         f = _json_fields(body)
         if f is None:
             f = _fields(body.splitlines())
@@ -117,8 +169,8 @@ def parse_report(text: str, repo: str, also: tuple[str, ...] = ()) -> Report | N
             summary=f.get("summary") or None,
             extra={k: v for k, v in f.items() if k not in known},
         )
-    repos = {r.lower() for r in (repo, *also)}
-    urls = {normalize_pr(m.group(0)) for m in _PR_URL.finditer(text) if m.group(1).lower() in repos}
-    if len(urls) == 1:
-        return Report(status=ReportStatus.PR_OPENED, pr=urls.pop())
+    if line is None:
+        pr = _lone_pr(text, repos)
+        if pr:
+            return Report(status=ReportStatus.PR_OPENED, pr=pr)
     return None

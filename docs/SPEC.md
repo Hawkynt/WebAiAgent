@@ -51,10 +51,11 @@ owner has that browser's port switched on.
 - **S3.3b** A task may name a ChatGPT **project** (`--project`, its name as the sidebar shows it); its
   chat is opened in that project. Unnamed, chats open outside any project. A project that is not
   found fails the opening loudly ("project <x> not found").
-- **S3.3c** A task says what becomes of its chat once it is `done` (`--cleanup`): `keep` (default),
-  `archive` (gone from the recent list, kept in the archive) or `delete`. A `failed` task always keeps
-  its chat, so it can be looked into. A cleanup that does not work is recorded as a note; the task
-  stays `done`.
+- **S3.3c** A task says what becomes of its chat once it is settled, `done` or `failed`
+  (`--cleanup`): `keep` (default), `archive` (gone from the recent list, kept in the archive) or
+  `delete`. Either way its tab is closed: no settled task leaves a tab open. A cleanup that does not
+  work is recorded as a note; the task keeps its state. The chat of a failed task is worth reading
+  before it goes: choose `keep` for that.
 - **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
   and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
@@ -70,7 +71,8 @@ owner has that browser's port switched on.
 
 The work prompt is written in English and contains, in this order:
 
-1. the role and the goal: one pull request that resolves the issue;
+1. the request and the goal, written as one developer asks another: one pull request that resolves
+   the issue;
 2. the repository, the base branch, the issue (number, or the full text of a text issue) and the
    delivery (for `fork`: push to `<fork owner>/<name>`, open the pull request against
    `<owner>/<name>:<base>`);
@@ -95,51 +97,57 @@ The work prompt is written in English and contains, in this order:
    test and finish it (the owner may still mark it ready, `--ready`);
 7. what to do when it cannot finish: ask one concrete question with options and a recommendation
    instead of guessing; never merge, never close the issue, never push to the base branch;
-8. the report format (§4.3) and that every answer ends with one.
+8. the status line (§4.3), asked for the way a person would: finish each message with it.
+
+The prompt and the follow-ups read as a person's messages: no tool's name, no markers, no code block
+to fill in.
 
 The `$github` connector is attached to the work prompt (§6.3).
 
 ### 4.2 Follow-ups
 
-- **Nudge** — sent when an answer ends without a report, or with `status: working`: continue where
-  you stopped, finish the pull request, end with the report. At most `maxNudges` (3) in a row.
+- **Nudge** — sent when an answer ends without a report, or with `Status: working`: continue where
+  you stopped, finish the pull request, end with the status line again. At most `maxNudges` (3) in a row.
 - **Review** — sent when the review (§7) has blocking findings: the findings, one a line, the
   instruction to fix them on the same branch so the same pull request updates, and to end with the
-  report. At most `maxReviews` (4) a task.
+  status line again. At most `maxReviews` (4) a task.
 - **Answer** — the owner's reply to a question (`webaiagent answer <task> <text>`), sent verbatim with
-  the reminder to end with the report.
+  the reminder to end with the status line.
 
 ### 4.3 Report
 
-Every answer ends with a fenced block holding the marker `WEBAIAGENT-REPORT`, **one JSON object on
-one line**, and the marker `END-WEBAIAGENT-REPORT`:
+Every answer ends with a status line, a sentence a person would write:
 
 ```
-WEBAIAGENT-REPORT
-{"status": "pr-opened", "pr": "https://github.com/owner/repo/pull/7", "branch": "feature/7-x", "summary": "…"}
-END-WEBAIAGENT-REPORT
+Status: done – https://github.com/owner/repo/pull/7 – sorted the widgets by name
+Status: updated – https://github.com/owner/repo/pull/7 – the review's points are fixed
+Status: question – A) … or B) …? I would take A, because …
+Status: stuck – why it cannot be done
+Status: working – what is left
 ```
 
-JSON, because the answer's text cannot be relied on to keep its line breaks: the page agent reads
-`innerText`, which flattens an element the browser has not laid out (a background or covered window),
-and ChatGPT renders code blocks as one element per line (checked 2026-12-13). The object's keys:
+The answer's text cannot be relied on to keep its line breaks: the page agent reads `innerText`,
+which flattens an element the browser has not laid out (a background or covered window). So the
+status line is found by its words, not by its line: the report is the **last** `Status:` followed by
+one of the words below, and its value is everything after that word, up to the end of the answer.
 
-| Key | Values |
-| --- | --- |
-| `status` | `pr-opened`, `pr-updated`, `needs-input`, `working`, `failed` |
-| `pr` | the pull request URL (for `pr-opened`, `pr-updated`) |
-| `branch` | the head branch |
-| `question` | the question for the owner (`needs-input`); may continue on indented lines |
-| `reason` | why it failed (`failed`) |
-| `summary` | one line of what was done |
+| Word | Status | Value |
+| --- | --- | --- |
+| `done`, `opened` | `pr-opened` | the pull request URL, then a summary |
+| `updated` | `pr-updated` | the pull request URL, then a summary |
+| `question` | `needs-input` | the question with its options and recommendation |
+| `stuck`, `failed`, `blocked` | `failed` | the reason |
+| `working` | `working` | what is left |
 
-- **S4.1** The last report in the answer counts; the markers are found anywhere in the text, not
-  only on lines of their own (rendering chrome such as a language label or *Copy* may be glued to
-  them). Keys are case-insensitive; unknown keys are kept and ignored. A body that is not JSON is read
-  as `key: value` lines, a value continuing on lines indented by at least one space.
-- **S4.2** **Given** an answer without a report **and** exactly one pull request URL of the task's
-  repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no report.
-- **S4.3** An unknown `status` counts as no report.
+- **S4.1** Words are case-insensitive; a dash or colon after the word is dropped. The pull request
+  is the URL in the value, else the only pull request URL of the task's repository in the answer. The
+  older report — a block between `WEBAIAGENT-REPORT` and `END-WEBAIAGENT-REPORT` holding a JSON
+  object or `key: value` lines — is still read, so a chat begun with it can finish; when both are
+  present, the later one counts.
+- **S4.2** **Given** an answer without a status line **and** exactly one pull request URL of the
+  task's repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no
+  report.
+- **S4.3** `Status:` followed by any other word counts as no report.
 
 ## 5. Supervision
 
