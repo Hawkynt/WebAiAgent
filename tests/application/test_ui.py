@@ -130,3 +130,42 @@ def test_the_demo_shows_a_task_in_every_state_U7() -> None:
     assert {r["state"] for r in state["tasks"]} == {s.value for s in TaskState}
     assert state["repos"] and ui.issues(state["repos"][-1])
     assert ui.work([{"repo": "octo/widgets", "number": 28}], {})["errors"] == []
+
+
+def test_issues_carry_colours_text_and_milestones_U2() -> None:
+    gh = FakeGitHub()
+    gh.listed["octo/widgets"] = [
+        replace(
+            issue(3), label_colors=("d73a4a",), body="all of it", milestone="v1", milestone_due="d"
+        )
+    ]
+    ui, _, _ = service(gh=gh)
+    (row,) = ui.issues("octo/widgets")
+    assert row["labels"] == [{"name": "bug", "color": "d73a4a"}]
+    assert (row["body"], row["milestone"], row["milestone_due"]) == ("all of it", "v1", "d")
+
+
+def test_repository_counts_and_names_are_cached_U1() -> None:
+    gh = FakeGitHub()
+    gh.listed["octo/widgets"] = [issue(1), issue(2)]
+    ui, _, _ = service(gh=gh)
+    assert ui.repo_counts() == {"octo/widgets": 2}
+    gh.listed["octo/widgets"] = []
+    assert ui.repo_counts() == {"octo/widgets": 2}  # five minutes not over
+    assert ui.repo_names() == ["octo/widgets", "octo/gadgets"]
+    with pytest.raises(ValueError):
+        ui.repo_names("x y")
+
+
+def test_a_failed_tasks_row_says_why_with_the_chats_explanation_U5() -> None:
+    t = replace(
+        Task(id="t000009", repo="octo/widgets", created_at=1, issue=9),
+        state=TaskState.FAILED,
+        reason="ChatError: gave up",
+        explanation="The connector timed out.",
+    )
+    ui, _, _ = service(t)
+    (row,) = ui.state()["tasks"]
+    assert row["why"] == "ChatError: gave up\n\nThe connector timed out."
+    assert "Explanation: The connector timed out." in row["status_full"]
+    assert row["transcript"] is False

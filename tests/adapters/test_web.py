@@ -44,6 +44,20 @@ class Service:
     def resume(self, task_id: str) -> None:
         self.calls.append(("resume", task_id))
 
+    def repo_counts(self) -> dict[str, int | None]:
+        return {"octo/widgets": 8}
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        return [f"{owner or 'me'}/x"]
+
+    def projects(self, browser: str | None) -> list[str]:
+        return ["GitHub", str(browser)]
+
+    def transcript(self, task_id: str) -> dict[str, Any]:
+        if task_id != "t1":
+            raise KeyError("no copy")
+        return {"id": "t1", "entries": []}
+
 
 @pytest.fixture
 def served() -> Iterator[tuple[Service, int]]:
@@ -152,3 +166,14 @@ def test_inlined_data_cannot_close_the_script_element() -> None:
     from web_ai_agent.adapters.web import inline_json
 
     assert "</script>" not in inline_json({"title": "</script><script>alert(1)</script>"})
+
+
+def test_counts_names_projects_and_copies_are_served_U1_U4_S3_3d(
+    served: tuple[Service, int],
+) -> None:
+    _, port = served
+    assert call(port, "GET", "/api/repo-counts") == (200, {"octo/widgets": 8})
+    assert call(port, "GET", "/api/repo-names?owner=octo") == (200, ["octo/x"])
+    assert call(port, "GET", "/api/projects?browser=vivaldi") == (200, ["GitHub", "vivaldi"])
+    assert call(port, "GET", "/api/tasks/t1/transcript") == (200, {"id": "t1", "entries": []})
+    assert call(port, "GET", "/api/tasks/t2/transcript")[0] == 400

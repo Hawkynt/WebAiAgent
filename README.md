@@ -48,6 +48,13 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **A page to steer it** — `webaiagent ui`: add repositories, pick issues into a basket, choose model
   and thinking, press **Work**; a grid shows every task with its state emoji and colour, runtime,
   pull request, checks and the chat, with the full status, question and findings as tooltips.
+  Repository names and ChatGPT projects complete as you type (a new project name is created); each
+  repository shows its open issue count; labels keep their GitHub colours; issues are grouped by
+  milestone, a group picked or folded at once; hovering a title shows the issue's text.
+- **The conversation stays readable** — before a chat is archived or deleted, the whole conversation
+  is copied: 📜 in the grid shows your prompts, ChatGPT's answers, highlighted code, drawn Mermaid
+  diagrams and its activity, darkened. A failed chat is asked to explain what stopped it, and the
+  state's tooltip shows that.
 - **Your session, your browser** — works through the ChatGPT account you are signed in to; every
   click shows in the tab's AiShell step log.
 - **Issue or text** — `owner/repo#12`, a repository's open backlog, or an issue written on the
@@ -57,6 +64,9 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **SDD → BDD → DDD → TDD** — the work prompt asks for the specification first, scenarios, the
   domain's language and failing tests before code, and lets the repository's own `AGENTS.md`,
   `CLAUDE.md` and `CONTRIBUTING.md` override the defaults.
+- **Plain conversation** — the prompts read like a colleague asking; ChatGPT ends with an ordinary
+  line `Status: done - <pull request> - what changed`, and a pull request found on GitHub counts even
+  when that line is missing.
 - **Drafts for people to finish** — the connector cannot sign commits or run tests, and the prompt
   says so up front: it commits anyway, checks the pull request's CI, and leaves a draft whose body
   lists what could not be verified.
@@ -115,8 +125,8 @@ Taken from `webaiagent ui --demo`.
 | --- | --- |
 | ![Issues of a repository picked into the basket, with model and thinking chosen](screenshots/basket.png) | ![Answering a task's question from the grid](screenshots/answer.png) |
 | **Basket** — issues already in flight or with an open pull request are marked and cannot be picked twice. | **Answer** — a question from the chat, answered in place; the supervisor sends it into the same chat. |
-| ![The page in the dark theme](screenshots/dark.png) | |
-| **Dark theme** — follows the system setting. | |
+| ![The page in the dark theme](screenshots/dark.png) | ![A copied conversation with code and a diagram](screenshots/conversation.png) |
+| **Dark theme** — follows the system setting. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
 
 ## 🔄 How a task runs
 

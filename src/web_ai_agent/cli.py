@@ -16,7 +16,7 @@ from . import __version__
 from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
-from .adapters.store import FileStore, Lock
+from .adapters.store import FileStore, Lock, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
 from .application.tasks import TaskFactory, WorkOptions
@@ -212,12 +212,24 @@ def _supervise(
     if not lock.acquire():
         print(f"a supervisor is already running (pid {lock.holder()}); it takes the tasks over")
         return EXIT_OK
-    sup = Supervisor(store, _chats(args.port), GhCli(), RealClock(), parallel=args.parallel)
+    sup = Supervisor(
+        store,
+        _chats(args.port),
+        GhCli(),
+        RealClock(),
+        parallel=args.parallel,
+        transcripts=TranscriptStore(args.state_dir),
+    )
     server = None
     if not getattr(args, "no_ui", True):
         what = f"supervising, {args.parallel} at once"
         server = _page(
-            args.ui_port, store, args.state_dir, sup.post, lambda: _info(args.port, what)
+            args.ui_port,
+            store,
+            args.state_dir,
+            sup.post,
+            lambda: _info(args.port, what),
+            args.port,
         )
     try:
         sup.run(watch=watch)
@@ -267,6 +279,17 @@ def doctor(port: int) -> int:
     return EXIT_OK if ok else EXIT_UNSETTLED
 
 
+def _projects(bridge_port: int) -> Callable[[str | None], list[str]]:
+    """The ChatGPT projects of a browser (U4), read from its sidebar in a tab of their own."""
+
+    def read(browser: str | None) -> list[str]:
+        return ChatGpt(Bridge(port=bridge_port, browser=browser)).projects(
+            "WebAiAgent: read the ChatGPT projects for the page"
+        )
+
+    return read
+
+
 def _info(bridge_port: int, what: str) -> dict[str, object]:
     try:
         found = browsers(bridge_port)
@@ -282,6 +305,7 @@ def _page(
     root: Path | None,
     post: Callable[[Callable[[], None]], None],
     info: Callable[[], dict[str, object]],
+    bridge_port: int = 8765,
 ) -> Any:
     """U0: serve the page beside a supervising command and open it; a taken port most likely
     is a running `ui`, so that page is opened instead."""
@@ -294,7 +318,15 @@ def _page(
 
     gh = GhCli()
     service = UiService(
-        store, RepoList(root), gh, TaskFactory(gh, time.time), post, time.time, info
+        store,
+        RepoList(root),
+        gh,
+        TaskFactory(gh, time.time),
+        post,
+        time.time,
+        info,
+        transcripts=TranscriptStore(root),
+        projects=_projects(bridge_port),
     )
     try:
         server = make_server(service, port)
@@ -357,7 +389,14 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 halt.wait(10)
                 continue
             chat_for = _chats(args.bridge_port)
-            sup = Supervisor(store, chat_for, GhCli(), RealClock(), parallel=args.parallel)
+            sup = Supervisor(
+                store,
+                chat_for,
+                GhCli(),
+                RealClock(),
+                parallel=args.parallel,
+                transcripts=TranscriptStore(root),
+            )
             holder["s"] = sup
             try:
                 sup.run(watch=True)
@@ -370,7 +409,15 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
     else:
         gh = GhCli()
         service = UiService(
-            store, RepoList(root), gh, TaskFactory(gh, time.time), post, time.time, info
+            store,
+            RepoList(root),
+            gh,
+            TaskFactory(gh, time.time),
+            post,
+            time.time,
+            info,
+            transcripts=TranscriptStore(root),
+            projects=_projects(args.bridge_port),
         )
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
     try:

@@ -10,6 +10,7 @@ from typing import Any
 from ..domain.issue import IssueSummary
 from ..domain.review import PullRequestFacts
 from ..domain.task import Event, Task, TaskState
+from ..domain.transcript import Block, Entry, Kind, Role
 from .tasks import TaskFactory
 from .ui import UiService
 
@@ -36,6 +37,74 @@ ISSUES: dict[str, list[tuple[int, str, tuple[str, ...], bool]]] = {
         (44, "Import bank statements in CAMT.053", ("enhancement",), False),
     ],
 }
+
+
+COLOURS = {
+    "bug": "d73a4a",
+    "enhancement": "a2eeef",
+    "docs": "0075ca",
+    "good first issue": "7057ff",
+    "performance": "fbca04",
+    "ui": "c5def5",
+}
+MILESTONES = {  # issue → (milestone, due)
+    12: ("v2.0 Catalogue", "2027-02-01T00:00:00Z"),
+    17: ("v2.0 Catalogue", "2027-02-01T00:00:00Z"),
+    24: ("v2.0 Catalogue", "2027-02-01T00:00:00Z"),
+    15: ("v1.4 Fixes", "2027-01-10T00:00:00Z"),
+    26: ("v1.4 Fixes", "2027-01-10T00:00:00Z"),
+}
+
+TALK = [
+    Entry(
+        Role.PROMPT,
+        (
+            Block(
+                Kind.TEXT,
+                "Hi! Could you take on an issue for me? I'd like one "
+                "pull request that fully resolves it, ready for review.",
+            ),
+        ),
+    ),
+    Entry(Role.ACTIVITY, (Block(Kind.TEXT, "Worked for 4m 12s"),)),
+    Entry(
+        Role.ANSWER,
+        (
+            Block(Kind.HEADING, "Sorting by weight"),
+            Block(
+                Kind.TEXT,
+                "The catalogue sorts in `Catalogue.sorted()`; weight joins name and price "
+                "as a key. The flow:",
+            ),
+            Block(
+                Kind.CODE,
+                "flowchart LR\n  A[request] --> B{key}\n  B -->|weight| C[by grams]\n"
+                "  B -->|name| D[by name]",
+                "mermaid",
+            ),
+            Block(
+                Kind.CODE,
+                'def sorted(self, key: str = "name") -> list[Widget]:\n'
+                "    # weight is in grams; ties keep the name order\n"
+                "    return sorted(self.items, key=KEYS[key])",
+                "python",
+            ),
+            Block(Kind.TABLE, "Check\tResult\nSmoke\t✅\nTests\t✅ 42 passed"),
+            Block(Kind.TEXT, "Status: done - #30 - sorted the catalogue by weight"),
+        ),
+    ),
+]
+
+
+class _Transcripts:
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        pass
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        return TALK if task_id == "t0000a1" else None
+
+    def has(self, task_id: str) -> bool:
+        return task_id == "t0000a1"
 
 
 class _Store:
@@ -71,7 +140,18 @@ class _Repos:
 class _GitHub:
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         return [
-            IssueSummary(n, title, labels, f"https://github.com/{repo}/issues/{n}", "", has_pr)
+            IssueSummary(
+                n,
+                title,
+                labels,
+                f"https://github.com/{repo}/issues/{n}",
+                "",
+                has_pr,
+                label_colors=tuple(COLOURS.get(lb, "") for lb in labels),
+                body=f"{title}.\n\nGiven the catalogue, when this is done, then it works.",
+                milestone=MILESTONES.get(n, ("", ""))[0] if repo == "octo/widgets" else "",
+                milestone_due=MILESTONES.get(n, ("", ""))[1] if repo == "octo/widgets" else "",
+            )
             for n, title, labels, has_pr in ISSUES.get(repo, [])
         ]
 
@@ -172,8 +252,10 @@ def tasks(now: float) -> list[Task]:
               pr_draft=True, checks=(1, 3, 0)),
         _task(0xA8, "acme/ledger", "Round to cents only when printing", now,
               [(s.OPENING, 5400, "started"), (s.WORKING, 5380, "prompt sent"),
-               (s.FAILED, 4200, "the chat says it cannot reach acme/ledger with its connector")],
-              issue=41, session_url=chat + "a8"),
+               (s.FAILED, 4200, "ChatError: the message was not answered twice")],
+              issue=41, session_url=chat + "a8",
+              explanation="I could not open acme/ledger: the GitHub connector has no access to "
+              "that organisation, so I could not read the issue or push a branch."),
         _task(0xA9, "acme/ledger", "Show the ledger's age in the header", now,
               [(s.OPENING, 760, "started"), (s.WORKING, 735, "prompt sent")],
               issue_text="Show how old the newest entry is, in the header.",
@@ -198,4 +280,14 @@ def service(now: Callable[[], float]) -> UiService:
             "banner": "Demo data: invented repositories and tasks; Work only adds queued rows.",
         }
 
-    return UiService(store, _Repos(), github, TaskFactory(github, now), post, now, info)
+    return UiService(
+        store,
+        _Repos(),
+        github,
+        TaskFactory(github, now),
+        post,
+        now,
+        info,
+        transcripts=_Transcripts(),
+        projects=lambda _browser: ["GitHub", "Widgets", "Work"],
+    )

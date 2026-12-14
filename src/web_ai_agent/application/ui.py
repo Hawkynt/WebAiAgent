@@ -6,8 +6,9 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain.task import Task, TaskState, parse_repo
+from ..domain.transcript import to_json
 from ..domain.view import STATE_LOOK, task_row
-from ..ports import GitHub, Repos, Store
+from ..ports import GitHub, Repos, Store, Transcripts
 from . import control
 from .tasks import TaskFactory, WorkOptions
 
@@ -22,7 +23,12 @@ class UiService:
         post: Callable[[Callable[[], None]], None],
         now: Callable[[], float],
         info: Callable[[], dict[str, Any]] | None = None,
+        transcripts: Transcripts | None = None,
+        projects: Callable[[str | None], list[str]] | None = None,
     ) -> None:
+        self.transcripts = transcripts
+        self.list_projects = projects or (lambda _browser: [])
+        self._cache: dict[str, tuple[float, Any]] = {}
         self.store = store
         self.repos = repos
         self.github = github
@@ -39,9 +45,55 @@ class UiService:
         return {
             "now": now,
             "repos": self.repos.all(),
-            "tasks": [task_row(t, now) for t in tasks],
+            "tasks": [self._row(t, now) for t in tasks],
             **self.info(),
         }
+
+    def _row(self, t: Task, now: float) -> dict[str, Any]:
+        row = task_row(t, now)
+        row["transcript"] = bool(self.transcripts and self.transcripts.has(t.id))
+        return row
+
+    def _cached(self, key: str, seconds: float, make: Callable[[], Any]) -> Any:
+        """GitHub and the chat site are slow to ask; their answers are kept a while."""
+        hit = self._cache.get(key)
+        if hit and self.now() - hit[0] < seconds:
+            return hit[1]
+        value = make()
+        self._cache[key] = (self.now(), value)
+        return value
+
+    def _count(self, repo: str) -> int | None:
+        try:
+            return int(self.github.open_issue_count(repo))
+        except Exception:
+            return None
+
+    def repo_counts(self) -> dict[str, int | None]:
+        """Open issues of each listed repository (U1); one that cannot be read is None."""
+        return {
+            r: self._cached(f"count {r}", 300, lambda r=r: self._count(r))  # type: ignore[misc]
+            for r in self.repos.all()
+        }
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        """Repositories to suggest while one is typed (U1)."""
+        owner = owner.strip().strip("/")
+        if owner and not owner.replace("-", "").replace("_", "").replace(".", "").isalnum():
+            raise ValueError(f"not an owner: {owner}")
+        return list(self._cached(f"names {owner}", 600, lambda: self.github.repo_names(owner)))
+
+    def projects(self, browser: str | None) -> list[str]:
+        """The browser's ChatGPT projects (U4), read from its sidebar."""
+        return list(self._cached(f"projects {browser}", 600, lambda: self.list_projects(browser)))
+
+    def transcript(self, task_id: str) -> dict[str, Any]:
+        """The copied conversation of a task (S3.3d)."""
+        t = self.store.load(task_id)
+        entries = self.transcripts.load(task_id) if self.transcripts else None
+        if entries is None:
+            raise KeyError(f"no copy of {task_id}'s conversation")
+        return {"id": t.id, "label": t.label, "title": t.issue_title, "entries": to_json(entries)}
 
     def _in_flight(self) -> dict[tuple[str, int], Task]:
         return {
@@ -61,7 +113,15 @@ class UiService:
                     "repo": repo,
                     "number": i.number,
                     "title": i.title,
-                    "labels": list(i.labels),
+                    "labels": [
+                        {"name": n, "color": c}
+                        for n, c in zip(
+                            i.labels, (*i.label_colors, *[""] * len(i.labels)), strict=False
+                        )
+                    ],
+                    "body": i.body,
+                    "milestone": i.milestone,
+                    "milestone_due": i.milestone_due,
                     "url": i.url,
                     "created_at": i.created_at,
                     "has_pr": i.has_pr,

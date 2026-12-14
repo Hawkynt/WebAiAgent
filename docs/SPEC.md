@@ -457,7 +457,7 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
 - **U7 Demo.** `webaiagent ui --demo` serves the page on fixed, invented data (repositories, issues,
   a task in every state) without a supervisor, the bridge or GitHub; the screenshots are taken from it,
   headless (`firefox --headless --screenshot`). In the demo only, `?scene=basket` fills the basket
-  and `?scene=answer` opens a task's question.
+  , `?scene=answer` opens a task's question and `?scene=conversation` a copied conversation.
 - **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
   resume) is handed to the supervisor's own thread, so it never races the supervisor's writes.
 

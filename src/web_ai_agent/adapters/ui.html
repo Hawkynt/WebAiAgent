@@ -96,6 +96,37 @@
   dialog::backdrop { background: rgba(0,0,0,.35); }
   dialog pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px;
                max-height: 240px; overflow: auto; font: 13px/1.4 inherit; }
+  .repos .count { flex: 0 0 auto; font-size: 11px; color: var(--muted); background: var(--bg);
+                  border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+  .label { border: 1px solid rgba(0,0,0,.08); }
+  #issues tr.ms td { background: var(--bg); font-weight: 600; font-size: 13px; cursor: pointer; }
+  #issues tr.ms .due { font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .small { font-size: 12px; }
+  #issue-count { margin-top: 6px; text-align: right; }
+  dialog.wide { width: min(1000px, 95vw); max-height: 90vh; }
+  .talk { display: grid; gap: 10px; overflow: auto; max-height: 72vh; padding-right: 4px; }
+  .talk .entry { border-radius: 10px; padding: 8px 12px; border: 1px solid var(--line); }
+  .talk .who { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+               color: var(--muted); margin-bottom: 4px; }
+  .talk .prompt { background: var(--s-lightblue); margin-left: 12%; }
+  .talk .answer { background: var(--card); margin-right: 6%; }
+  .talk .activity { background: #23272e; color: #aab2bf; font-size: 12px; margin-right: 30%;
+                    border-color: #23272e; }
+  .talk .activity .who { color: #7d8696; }
+  .talk p { margin: 4px 0; white-space: pre-wrap; }
+  .talk h4 { margin: 10px 0 4px; }
+  .talk blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line);
+                     color: var(--muted); white-space: pre-wrap; }
+  .talk table { margin: 6px 0; font-size: 13px; }
+  .talk td { border: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; }
+  .talk code.inline { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+  .talk pre.code { background: #1e2227; color: #d7dae0; padding: 10px; border-radius: 8px;
+                   overflow: auto; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+                   margin: 6px 0; max-height: none; white-space: pre; }
+  .talk .lang { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .talk .mermaid { background: #fff; border-radius: 8px; padding: 8px; overflow: auto; }
+  .tk-k { color: #c678dd; } .tk-s { color: #98c379; } .tk-c { color: #7f848e; font-style: italic; }
+  .tk-n { color: #d19a66; } .tk-p { color: #e06c75; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -110,7 +141,8 @@
   <section class="card">
     <h2>Repositories</h2>
     <form class="row" id="repo-form">
-      <input type="text" id="repo-input" placeholder="owner/name" autocomplete="off">
+      <input type="text" id="repo-input" placeholder="owner/name" autocomplete="off" list="repo-names">
+      <datalist id="repo-names"></datalist>
       <button type="submit">Add</button>
     </form>
     <ul class="repos" id="repos"></ul>
@@ -130,11 +162,11 @@
         <tbody></tbody>
       </table>
     </div>
+    <div class="muted small" id="issue-count"></div>
     <details>
       <summary>Text issue — work something that is not filed</summary>
       <div style="display:grid;gap:6px;margin-top:8px">
-        <input type="text" id="text-title" placeholder="Title">
-        <textarea id="text-body" placeholder="What should be done"></textarea>
+        <textarea id="text-body" rows="4" placeholder="What should be done (the first line stands for it)"></textarea>
         <div class="row"><button id="add-text">Add to basket</button>
           <span class="muted" id="text-repo"></span></div>
       </div>
@@ -156,7 +188,7 @@
         <option value="instant">Instant</option><option value="medium">Medium</option>
         <option value="high">High</option></select>
       <label for="opt-project">Project</label>
-      <input type="text" id="opt-project" list="projects" placeholder="no project" title="A ChatGPT project, by its name in the sidebar">
+      <input type="text" id="opt-project" list="projects" placeholder="no project" title="A ChatGPT project, by its name in the sidebar; a new name creates it">
       <datalist id="projects"></datalist>
       <label for="opt-cleanup">When done</label>
       <select id="opt-cleanup" title="What becomes of a finished task's chat, done or failed; its tab is closed either way">
@@ -201,6 +233,13 @@
       <button value="cancel" formnovalidate>Close</button>
       <button value="send" class="primary">Send</button>
     </div>
+  </form>
+</dialog>
+<dialog id="talk-dialog" class="wide">
+  <form method="dialog">
+    <h3 style="margin-top:0" class="row"><span class="grow" id="talk-title"></span>
+      <button value="close" class="x" title="Close">✕</button></h3>
+    <div class="talk" id="talk"></div>
   </form>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -256,23 +295,47 @@ async function api(path, body) {
 
 // -- repositories ---------------------------------------------------------------------------
 
+let repoCounts = {};
+async function loadRepoCounts() {
+  try { repoCounts = await api("/api/repo-counts"); renderRepos(); } catch (err) { /* counts are a nicety */ }
+}
+
 function renderRepos() {
-  $("repos").replaceChildren(...state.repos.map((name) =>
-    el("li", { class: name === repo ? "on" : "", onclick: () => chooseRepo(name), title: name },
+  $("repos").replaceChildren(...state.repos.map((name) => {
+    const n = repoCounts[name];
+    return el("li", { class: name === repo ? "on" : "", onclick: () => chooseRepo(name), title: name },
       el("span", {}, name),
+      n === undefined || n === null ? "" : el("span", { class: "count", title: n + " open issues" }, String(n)),
       el("button", { class: "x", title: "Remove " + name, onclick: async (e) => {
         e.stopPropagation();
         try { await api("/api/repos/remove", { repo: name }); if (repo === name) chooseRepo(""); await refresh(); }
         catch (err) { toast(err.message); }
-      } }, "×"))));
+      } }, "×"));
+  }));
   if (!state.repos.length) $("repos").append(el("li", { class: "muted" }, "Add a repository above."));
 }
+
+const repoNames = {};  // owner ("" = mine) → names, for the suggestions (U1)
+async function suggestRepos() {
+  const typed = $("repo-input").value.trim();
+  const owner = typed.includes("/") ? typed.split("/")[0] : "";
+  if (!(owner in repoNames)) {
+    repoNames[owner] = [];
+    try { repoNames[owner] = await api("/api/repo-names?owner=" + encodeURIComponent(owner)); }
+    catch (err) { delete repoNames[owner]; return; }
+  }
+  const all = [...new Set([...(repoNames[""] || []), ...(repoNames[owner] || [])])]
+    .filter((r) => !state.repos.includes(r));
+  $("repo-names").replaceChildren(...all.map((r) => el("option", { value: r })));
+}
+$("repo-input").addEventListener("focus", suggestRepos);
+$("repo-input").addEventListener("input", suggestRepos);
 
 $("repo-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("repo-input").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
   if (!name) return;
-  try { await api("/api/repos", { repo: name }); $("repo-input").value = ""; await refresh(); chooseRepo(name); }
+  try { await api("/api/repos", { repo: name }); $("repo-input").value = ""; await refresh(); chooseRepo(name); loadRepoCounts(); }
   catch (err) { toast(err.message); }
 });
 
@@ -281,6 +344,7 @@ async function chooseRepo(name, known) {
   sessionStorage.setItem("repo", repo);
   renderRepos();
   issues = [];
+  picked.clear();
   $("issues-title").textContent = repo ? "Issues — " + repo : "Issues";
   $("text-repo").textContent = repo ? "for " + repo : "choose a repository first";
   $("reload-issues").disabled = !repo;
@@ -296,57 +360,123 @@ $("reload-issues").addEventListener("click", () => chooseRepo(repo));
 
 // -- issues ---------------------------------------------------------------------------------
 
+const picked = new Set();  // issue numbers checked in the list
 function inBasket(r, n) { return basket.some((b) => b.repo === r && b.number === n); }
+function free(i) { return !i.task && !inBasket(i.repo, i.number); }
 
 function shownIssues() {
   const f = $("filter").value.trim().toLowerCase();
   if (!f) return issues;
-  return issues.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.join(" ")).toLowerCase().includes(f));
+  return issues.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.map((l) => l.name).join(" ") + " " + (i.milestone || ""))
+    .toLowerCase().includes(f));
+}
+
+function labelChip(l) {
+  const c = /^[0-9a-f]{6}$/i.test(l.color || "") ? l.color : "";
+  if (!c) return el("span", { class: "label" }, l.name);
+  const [r, g, b] = [0, 2, 4].map((k) => parseInt(c.slice(k, k + 2), 16));
+  const dark = (0.299 * r + 0.587 * g + 0.114 * b) < 150;
+  return el("span", { class: "label", style: "background:#" + c + ";color:" + (dark ? "#fff" : "#1f2328") }, l.name);
+}
+
+function collapsedKey() { return "collapsed:" + repo; }
+function collapsed() { return new Set(JSON.parse(localStorage.getItem(collapsedKey()) || "[]")); }
+function toggleCollapsed(name) {
+  const c = collapsed();
+  c.has(name) ? c.delete(name) : c.add(name);
+  localStorage.setItem(collapsedKey(), JSON.stringify([...c]));
+  renderIssues();
+}
+
+function issueRow(i) {
+  const mark = i.task
+    ? el("span", { title: "in flight as " + i.task.id + " (" + i.task.state + ")" }, i.task.emoji)
+    : i.has_pr ? el("span", { title: "an open pull request references this issue" }, "🔗")
+    : inBasket(i.repo, i.number) ? el("span", { title: "in the basket" }, "🧺") : "";
+  const body = (i.body || "").trim();
+  const tip = i.title + (body ? "\n\n" + (body.length > 3000 ? body.slice(0, 3000) + "…" : body) : "");
+  return el("tr", {},
+    el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !free(i), checked: picked.has(i.number),
+                               onchange: (e) => { e.target.checked ? picked.add(i.number) : picked.delete(i.number); renderIssues(); } })),
+    el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
+    el("td", { class: "ell", title: tip }, i.title),
+    el("td", {}, i.labels.map(labelChip)),
+    el("td", {}, mark));
+}
+
+function groupRow(name, due, members, shut) {
+  const choosable = members.filter(free);
+  const on = choosable.filter((i) => picked.has(i.number)).length;
+  const box = el("input", { type: "checkbox", disabled: !choosable.length, checked: !!choosable.length && on === choosable.length,
+    title: "Pick or drop all free issues of " + name,
+    onclick: (e) => e.stopPropagation(),
+    onchange: (e) => { for (const i of choosable) e.target.checked ? picked.add(i.number) : picked.delete(i.number); renderIssues(); } });
+  box.indeterminate = on > 0 && on < choosable.length;
+  return el("tr", { class: "ms", onclick: () => toggleCollapsed(name) },
+    el("td", {}, box),
+    el("td", { colSpan: 4 }, (shut ? "▸ " : "▾ ") + name + " ",
+      el("span", { class: "due" }, "(" + members.length + ")" + (due ? " · due " + due.slice(0, 10) : ""))));
 }
 
 function renderIssues() {
-  const rows = shownIssues().map((i) => {
-    const busy = i.task || inBasket(i.repo, i.number);
-    const mark = i.task
-      ? el("span", { title: "in flight as " + i.task.id + " (" + i.task.state + ")" }, i.task.emoji)
-      : i.has_pr ? el("span", { title: "an open pull request references this issue" }, "🔗")
-      : inBasket(i.repo, i.number) ? el("span", { title: "in the basket" }, "🧺") : "";
-    return el("tr", {},
-      el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !!busy, "data-n": i.number,
-                                 onchange: updatePickButtons })),
-      el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
-      el("td", { class: "ell", title: i.title }, i.title),
-      el("td", {}, i.labels.map((l) => el("span", { class: "label" }, l))),
-      el("td", {}, mark));
-  });
+  const shown = shownIssues();
+  const rows = [];
+  const withMilestone = shown.some((i) => i.milestone);
+  if (!withMilestone) rows.push(...shown.map(issueRow));
+  else {
+    const groups = new Map();
+    for (const i of shown) {
+      const k = i.milestone || "";
+      if (!groups.has(k)) groups.set(k, { due: i.milestone_due || "", members: [] });
+      groups.get(k).members.push(i);
+    }
+    const order = [...groups.keys()].sort((a, b) => {
+      if (!a !== !b) return a ? -1 : 1;  // no milestone last
+      const da = groups.get(a).due, db = groups.get(b).due;
+      if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+      return a.localeCompare(b);
+    });
+    const shut = collapsed();
+    for (const k of order) {
+      const name = k || "No milestone";
+      rows.push(groupRow(name, groups.get(k).due, groups.get(k).members, shut.has(name)));
+      if (!shut.has(name)) rows.push(...groups.get(k).members.map(issueRow));
+    }
+  }
   if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 5, class: "empty" },
     repo ? (issues.length ? "No issue matches the filter." : "No open issues.") : "Choose a repository.")));
   $("issues").tBodies[0].replaceChildren(...rows);
-  $("all").checked = false;
+  const choosable = shown.filter(free);
+  $("all").checked = !!choosable.length && choosable.every((i) => picked.has(i.number));
+  $("issue-count").textContent = repo && issues.length
+    ? (shown.length === issues.length ? issues.length + " issues" : shown.length + " of " + issues.length + " issues")
+      + (picked.size ? " · " + picked.size + " picked" : "")
+    : "";
   updatePickButtons();
 }
 $("filter").addEventListener("input", renderIssues);
 $("all").addEventListener("change", (e) => {
-  for (const c of document.querySelectorAll("#issues .pick:not(:disabled)")) c.checked = e.target.checked;
-  updatePickButtons();
+  for (const i of shownIssues().filter(free)) e.target.checked ? picked.add(i.number) : picked.delete(i.number);
+  renderIssues();
 });
 function updatePickButtons() {
-  $("add-selected").disabled = !document.querySelector("#issues .pick:checked");
+  $("add-selected").disabled = !picked.size;
 }
 $("add-selected").addEventListener("click", () => {
-  for (const c of document.querySelectorAll("#issues .pick:checked")) {
-    const i = issues.find((x) => x.number === Number(c.dataset.n));
+  for (const n of picked) {
+    const i = issues.find((x) => x.number === n);
     if (i && !inBasket(i.repo, i.number)) basket.push({ repo: i.repo, number: i.number, title: i.title });
   }
+  picked.clear();
   saveBasket();
   renderIssues();
 });
 $("add-text").addEventListener("click", () => {
-  const title = $("text-title").value.trim(), text = $("text-body").value.trim();
+  const text = $("text-body").value.trim();
   if (!repo) return toast("Choose a repository first.");
-  if (!title && !text) return toast("A text issue needs a title or a text.");
-  basket.push({ repo, title: title || text.split("\n")[0].slice(0, 80), text });
-  $("text-title").value = $("text-body").value = "";
+  if (!text) return toast("A text issue needs a text.");
+  basket.push({ repo, title: text.split("\n")[0].slice(0, 80), text });
+  $("text-body").value = "";
   saveBasket();
 });
 
@@ -359,7 +489,7 @@ function saveBasket() {
 function renderBasket() {
   $("basket-count").textContent = basket.length ? "(" + basket.length + ")" : "";
   $("basket").replaceChildren(...basket.map((b, k) =>
-    el("li", { title: b.repo + (b.number ? " #" + b.number : " (text issue)") + "\n" + b.title },
+    el("li", { title: b.repo + (b.number ? " #" + b.number + "\n" + b.title : " (text issue)\n" + (b.text || b.title)) },
       el("span", {}, (b.number ? "#" + b.number : "📝") + " " + b.title),
       el("span", { class: "muted", style: "flex:0 0 auto" }, b.repo.split("/")[1]),
       el("button", { class: "x", title: "Take out", onclick: () => { basket.splice(k, 1); saveBasket(); renderIssues(); } }, "×"))));
@@ -392,10 +522,19 @@ $("work").addEventListener("click", async () => {
   } catch (err) { toast(err.message); }
   renderBasket();
 });
+let chatProjects = {};  // browser → the projects its ChatGPT sidebar shows (U4)
 function restoreProjects() {
-  $("projects").replaceChildren(...JSON.parse(localStorage.getItem("projects") || "[]")
-    .map((p) => el("option", { value: p })));
+  const seen = JSON.parse(localStorage.getItem("projects") || "[]");
+  const live = chatProjects[$("opt-browser").value] || [];
+  $("projects").replaceChildren(...[...new Set([...live, ...seen])].map((p) => el("option", { value: p })));
 }
+$("opt-project").addEventListener("focus", async () => {
+  const browser = $("opt-browser").value;
+  if (browser in chatProjects) return;
+  chatProjects[browser] = [];
+  try { chatProjects[browser] = await api("/api/projects?browser=" + encodeURIComponent(browser)); restoreProjects(); }
+  catch (err) { delete chatProjects[browser]; }
+});
 (function restoreOptions() {
   const o = JSON.parse(localStorage.getItem("options") || "{}");
   $("opt-model").value = o.model || "";
@@ -406,6 +545,88 @@ function restoreProjects() {
   $("opt-cleanup").value = o.cleanup || "keep";
   restoreProjects();
 })();
+
+// -- copied conversations (S3.3d) ----------------------------------------------------------
+
+const KEYWORDS = new Set(("abstract as async await break case catch class const continue def default del do elif else enum " +
+  "except export extends false final finally fn for foreach from func function get global if impl import in interface is " +
+  "lambda let match mod module mut namespace new nil none not null object of or and override package pass private " +
+  "protected pub public raise readonly ref return self set static struct super switch this throw throws trait true try " +
+  "type typeof using val var virtual void volatile where while with yield True False None").split(" "));
+
+function highlight(code) {
+  // One pass of comments, strings, numbers and words; enough to read, no library needed.
+  const out = [];
+  const re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|--[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d[\d_.]*(?:e[+-]?\d+)?[a-z]*|0x[0-9a-f]+)\b|([A-Za-z_][\w]*)/gi;
+  let last = 0, m;
+  while ((m = re.exec(code))) {
+    out.push(document.createTextNode(code.slice(last, m.index)));
+    const [text, comment, string, number, word] = m;
+    const cls = comment ? "tk-c" : string ? "tk-s" : number ? "tk-n" : KEYWORDS.has(word) ? "tk-k" : "";
+    out.push(cls ? el("span", { class: cls }, text) : document.createTextNode(text));
+    last = m.index + text.length;
+  }
+  out.push(document.createTextNode(code.slice(last)));
+  return out;
+}
+
+let mermaidReady = null;
+function loadMermaid() {
+  if (!mermaidReady) mermaidReady = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js";
+    s.onload = () => { window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict" }); resolve(window.mermaid); };
+    s.onerror = () => { mermaidReady = null; reject(new Error("mermaid could not be loaded")); };
+    document.head.append(s);
+  });
+  return mermaidReady;
+}
+
+let diagrams = 0;
+function codeBlock(b) {
+  const pre = el("pre", { class: "code" }, ...highlight(b.text));
+  const parts = [el("div", { class: "lang" }, b.lang || "code"), pre];
+  if ((b.lang || "").toLowerCase() === "mermaid") {
+    const box = el("div", { class: "mermaid" }, "drawing…");
+    pre.hidden = true;
+    loadMermaid()
+      .then((m) => m.render("diagram-" + (++diagrams), b.text))
+      .then(({ svg }) => { box.innerHTML = svg; })
+      .catch(() => { box.remove(); pre.hidden = false; });
+    parts.push(box);
+  }
+  return parts;
+}
+
+function inline(text) {
+  // `code` spans; the rest stays text.
+  return text.split(/(`[^`\n]+`)/).map((p) => p.startsWith("`") && p.endsWith("`") && p.length > 2
+    ? el("code", { class: "inline" }, p.slice(1, -1)) : document.createTextNode(p));
+}
+
+function block(b) {
+  switch (b.kind) {
+    case "code": return codeBlock(b);
+    case "heading": return [el("h4", {}, b.text)];
+    case "quote": return [el("blockquote", {}, b.text)];
+    case "list": return [el("p", {}, b.text.split("\n").filter((l) => l.trim()).map((l) => "• " + l.trim()).join("\n"))];
+    case "table": return [el("table", {}, ...b.text.split("\n").filter((r) => r.trim()).map((r) =>
+      el("tr", {}, ...r.split("\t").map((c) => el("td", {}, c.trim())))))];
+    default: return [el("p", {}, ...inline(b.text))];
+  }
+}
+
+async function showTalk(t) {
+  try {
+    const data = await api("/api/tasks/" + t.id + "/transcript");
+    $("talk-title").textContent = "Conversation — " + data.label + (data.title ? " · " + data.title : "");
+    const who = { prompt: "you (WebAiAgent)", answer: "ChatGPT", activity: "activity" };
+    $("talk").replaceChildren(...data.entries.map((e) =>
+      el("div", { class: "entry " + e.role }, el("div", { class: "who" }, who[e.role] || e.role),
+        ...e.blocks.flatMap(block))));
+    $("talk-dialog").showModal();
+  } catch (err) { toast(err.message); }
+}
 
 // -- tasks grid -----------------------------------------------------------------------------
 
@@ -441,7 +662,7 @@ function renderGrid() {
     const settings = [t.project && "project " + t.project, t.model, t.thinking,
                       t.cleanup !== "keep" && t.cleanup + " when done"].filter(Boolean).join(" · ");
     return el("tr", { style: "background:" + colour, "data-id": t.id },
-      el("td", { class: "state", title: t.state + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
+      el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
       el("td", { class: "num" }, t.issue_url ? el("a", { href: t.issue_url, target: "_blank", rel: "noopener" }, t.issue) : t.issue),
       el("td", { class: "ell", title: t.title_full }, t.title),
@@ -450,7 +671,11 @@ function renderGrid() {
       el("td", { title: t.status_full && t.pr ? t.pr : "" },
         t.pr ? el("a", { href: t.pr, target: "_blank", rel: "noopener" }, "#" + t.pr_number) : "",
         t.change ? " " + t.change : ""),
-      el("td", {}, t.chat ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
+      el("td", { style: "white-space:nowrap" },
+        t.transcript ? el("button", { class: "x", title: "Read the copied conversation", onclick: () => showTalk(t) }, "📜") : "",
+        // A settled chat that was archived or deleted leads nowhere: only a kept or live one is linked.
+        t.chat && (t.actions.length || t.cleanup === "keep")
+          ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
       el("td", { class: "acts" }, t.actions.map((a) => el("button", {
         class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
         onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel" }[a]))));
@@ -531,7 +756,8 @@ function renderAll() {
   renderBasket();
 }
 
-// Demo screenshots (SPEC §9 U7): ?scene=basket fills the basket, ?scene=answer opens a question.
+// Demo screenshots (SPEC §9 U7): ?scene=basket fills the basket, ?scene=answer opens a question,
+// ?scene=conversation opens a copied conversation.
 function scene(name) {
   if (name === "basket") {
     basket = issues.filter((i) => !i.task && !i.has_pr).slice(0, 3)
@@ -544,6 +770,9 @@ function scene(name) {
   } else if (name === "answer") {
     const t = state.tasks.find((x) => x.state === "needs-input");
     if (t) { act(t, "answer"); $("answer-text").value = "B — keep the switch as an override."; }
+  } else if (name === "conversation") {
+    const t = state.tasks.find((x) => x.transcript);
+    if (t) showTalk(t);
   }
 }
 
@@ -566,6 +795,7 @@ function scene(name) {
   };
   if (boot) begin(); else refresh().then(begin);
   renderBasket();
+  loadRepoCounts();
 })();
 </script>
 </body>
