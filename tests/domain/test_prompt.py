@@ -105,3 +105,15 @@ def test_the_connectors_limits_are_permitted_and_the_pull_request_stays_a_draft(
 
 def test_the_permission_comes_after_the_repository_rules_and_before_the_report() -> None:
     order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "WEBAIAGENT-REPORT")
+
+
+def test_s7_3_work_prompt_explains_the_default_naming_exception() -> None:
+    from dataclasses import replace
+
+    task = replace(ISSUE_TASK, allowed_terms=("ChatGPT", "Gemini"))
+    p = work_prompt(task)
+    assert "ordinary mentions" in p
+    assert "ChatGPT" in p and "Gemini" in p
+    assert "attribution" in p
+    assert "they win" in p
+    assert "ordinary mentions" not in work_prompt(ISSUE_TASK)
