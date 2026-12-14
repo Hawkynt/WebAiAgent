@@ -53,6 +53,7 @@ SELECTORS = {
     "project_name": '[role="dialog"] #chatgpt-project-name',
     "project_submit": '[role="dialog"] form footer button:nth-of-type(2)',
     "turn": "[data-virtualized-turn]:nth-of-type({k})",
+    "conversation": "[data-chatgpt-conversation-selection-target]",
     "turn_entries": "[data-turn-transcript]",
     "mermaid": "[data-chatgpt-mermaid-preview]",
     "mermaid_options": 'button[aria-label="Diagram options"]',
@@ -126,6 +127,17 @@ def _find(node: dict[str, Any], good: Callable[[dict[str, Any]], bool]) -> list[
 
 def _has(attr: str) -> Callable[[dict[str, Any]], bool]:
     return lambda n: any(a == attr or a.startswith(attr + "=") for a in n.get("attrs", ()))
+
+
+def _all(node: dict[str, Any], good: Callable[[dict[str, Any]], bool]) -> list[list[int]]:
+    """The child positions leading to every node that is `good`, in document order."""
+    found: list[list[int]] = []
+    for i, kid in enumerate(node.get("kids", ()) or (), 1):
+        if good(kid):
+            found.append([i])
+        else:
+            found.extend([i, *rest] for rest in _all(kid, good))
+    return found
 
 
 def _at(node: dict[str, Any], steps: list[int]) -> dict[str, Any]:
@@ -495,6 +507,20 @@ class ChatGpt:
                         else:
                             text = strip_code_chrome(self._text(tab, code_sel, say), lang)
                         blocks.append(Block(Kind.CODE, text.rstrip("\n"), lang))
+                    elif kind is Kind.TABLE:
+                        rows = []
+                        for steps_to_row in _all(part, lambda x: x.get("tag") == "tr"):
+                            row_sel = _path(sel, steps_to_row)
+                            row = _at(part, steps_to_row)
+                            cells = [
+                                self._text(tab, _path(row_sel, [c]), say).strip()
+                                for c, cell in enumerate(row.get("kids", ()) or (), 1)
+                                if cell.get("tag") in ("td", "th")
+                            ]
+                            rows.append("\t".join(c.replace("\n", " ") for c in cells))
+                        text = "\n".join(rows) or self._text(tab, sel, say).strip()
+                        if text:
+                            blocks.append(Block(kind, text))
                     else:
                         text = self._text(tab, sel, say).strip()
                         if text:
@@ -506,45 +532,98 @@ class ChatGpt:
         walk(node, [])
         return blocks
 
+    def _turn_key(self, tab: int, k: int, say: str) -> str | None:
+        """The key of the k-th turn in the page, or None when there is none."""
+        try:
+            tree = self.bridge.cmd(
+                "outline", tab=tab, selector=SELECTORS["turn"].format(k=k), depth=1, say=say
+            )["value"]
+        except ChatError:
+            return None
+        kids = tree.get("kids", ()) or ()
+        return next((_attrs(n).get("data-turn-key") for n in kids if _attrs(n)), None) or f"#{k}"
+
+    def _scroll_to(self, tab: int, k: int, say: str, *, end: bool = False) -> None:
+        """Turn k into view; with `end`, the conversation one screenful on from it instead."""
+        with contextlib.suppress(ChatError):
+            if end:
+                self.bridge.cmd(
+                    "scroll", tab=tab, selector=SELECTORS["conversation"], y=2500, say=say
+                )
+            else:
+                self.bridge.cmd("scroll", tab=tab, selector=SELECTORS["turn"].format(k=k), say=say)
+        self.sleep(0.8)
+
+    def _turn_keys(self, tab: int, say: str) -> list[str]:
+        keys: list[str] = []
+        while (key := self._turn_key(tab, len(keys) + 1, say)) is not None:
+            keys.append(key)
+        return keys
+
     def transcript(self, tab: int, say: str) -> list[Entry]:
-        """The whole conversation shown in `tab` (S3.3d); a turn whose structure cannot be read
-        is kept as its text."""
-        self._show_mermaid_sources(tab, say)
+        """The whole conversation shown in `tab` (S3.3d). The page keeps only the turns near the
+        visible part (§6.6): it is walked from the first turn down, each turn found by its key,
+        scrolled into view and read once."""
+        for _ in range(100):  # up to the first turn
+            first = self._turn_key(tab, 1, say)
+            self._scroll_to(tab, 1, say)
+            if first is None or self._turn_key(tab, 1, say) == first:
+                break
         entries: list[Entry] = []
-        for k in range(1, 500):
-            turn = SELECTORS["turn"].format(k=k)
-            root = f"{turn} {SELECTORS['turn_entries']}"
-            try:
-                tree = self.bridge.cmd(
-                    "outline", tab=tab, selector=root, depth=60, limit=8000, say=say
-                )["value"]
-            except ChatError:
-                text = self._text(tab, turn, say).strip()
-                if not text:
+        seen: set[str] = set()
+        stale = 0
+        for _ in range(2000):
+            keys = self._turn_keys(tab, say)
+            todo = [k for k in keys if k not in seen]
+            if not todo:
+                if not keys or stale >= 4:
                     break
-                entries.append(Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),)))
+                stale += 1  # the end of the last turn into view: the page mounts the next ones
+                self._scroll_to(tab, len(keys), say, end=True)
                 continue
-            for j, wrap in enumerate(tree.get("kids", ()) or (), 1):
-                if not wrap.get("len"):
-                    continue
-                sel = _path(root, [j])
-                key = next(
-                    (_attrs(n).get("data-transcript-key", "") for n in nodes(wrap)
-                     if "data-transcript-key" in _attrs(n)),
-                    "",
-                )  # fmt: skip
-                if key.startswith("user-message"):
-                    text = self._text(tab, sel + " [data-user-message-bubble]", say).strip()
-                    entries.append(Entry(Role.PROMPT, (Block(Kind.TEXT, text),)))
-                elif _find(wrap, _has("data-chatgpt-assistant-response")) is not None:
-                    blocks = self._blocks(tab, sel, wrap, say)
-                    if not blocks:
-                        blocks = [Block(Kind.TEXT, self._text(tab, sel, say).strip())]
-                    entries.append(Entry(Role.ANSWER, tuple(blocks)))
-                else:
-                    text = self._text(tab, sel, say).strip()
-                    if text:
-                        entries.append(Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),)))
+            stale = 0
+            self._scroll_to(tab, keys.index(todo[0]) + 1, say)
+            keys = self._turn_keys(tab, say)
+            if todo[0] not in keys:
+                continue
+            turn = SELECTORS["turn"].format(k=keys.index(todo[0]) + 1)
+            self._show_mermaid_sources(tab, say)
+            entries.extend(self._turn(tab, turn, say))
+            seen.add(todo[0])
+        return entries
+
+    def _turn(self, tab: int, turn: str, say: str) -> list[Entry]:
+        """The entries of one turn; a turn whose structure cannot be read is kept as its text."""
+        entries: list[Entry] = []
+        root = f"{turn} {SELECTORS['turn_entries']}"
+        try:
+            tree = self.bridge.cmd(
+                "outline", tab=tab, selector=root, depth=60, limit=8000, say=say
+            )["value"]
+        except ChatError:
+            text = self._text(tab, turn, say).strip()
+            return [Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),))] if text else []
+        for j, wrap in enumerate(tree.get("kids", ()) or (), 1):
+            if not wrap.get("len"):
+                continue
+            sel = _path(root, [j])
+            key = next(
+                (_attrs(n).get("data-transcript-key", "") for n in nodes(wrap)
+                 if "data-transcript-key" in _attrs(n)),
+                "",
+            )  # fmt: skip
+            if key.startswith("user-message"):
+                text = self._text(tab, sel + " [data-user-message-bubble]", say).strip()
+                entries.append(Entry(Role.PROMPT, (Block(Kind.TEXT, text),)))
+            elif _find(wrap, _has("data-chatgpt-assistant-response")) is not None:
+                blocks = self._blocks(tab, sel, wrap, say)
+                if not blocks:
+                    blocks = [Block(Kind.TEXT, self._text(tab, sel, say).strip())]
+                entries.append(Entry(Role.ANSWER, tuple(blocks)))
+            else:
+                text = self._text(tab, sel, say).strip()
+                if text:
+                    entries.append(Entry(Role.ACTIVITY, (Block(Kind.TEXT, text),)))
         return entries
 
     def remove(self, tab: int, how: str, say: str) -> None:

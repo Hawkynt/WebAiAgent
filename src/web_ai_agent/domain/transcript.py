@@ -38,7 +38,8 @@ class Entry:
 def strip_code_chrome(text: str, lang: str) -> str:
     """A code block's text without the label and controls ChatGPT draws above the code."""
     lines = text.split("\n")
-    while lines and (lines[0].strip().lower() in {lang.lower(), "run", "copy", "copy code"}):
+    chrome = {lang.lower(), "code", "run", "copy", "copy code"} - {""}
+    while lines and lines[0].strip().lower() in chrome:
         lines.pop(0)
     return "\n".join(lines)
 

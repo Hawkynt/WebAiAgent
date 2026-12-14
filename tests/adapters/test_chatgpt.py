@@ -575,3 +575,72 @@ def test_the_projects_are_read_from_the_sidebar_labels_U4() -> None:
     script = Script({("open", None): {"tab": 5}, ("outline", "body"): {"value": tree}})
     assert ChatGpt(script, sleep=lambda s: None).projects("s") == ["GitHub", "Work"]
     assert ("close", {"tab": 5, "say": "s"}) in script.calls
+
+
+def test_a_conversation_is_copied_turn_by_turn_S3_3d() -> None:
+    turn1 = SELECTORS["turn"].format(k=1)
+    root = f"{turn1} {SELECTORS['turn_entries']}"
+    entries = {
+        "tag": "div",
+        "kids": [
+            {"len": 5, "kids": [{"attrs": ["data-transcript-key=user-message-x-0"]}]},
+            {"len": 9, "kids": [{"attrs": ["data-transcript-key=t:suf"]}]},
+            {
+                "len": 40,
+                "kids": [
+                    {
+                        "attrs": ["data-transcript-key=assistant-item"],
+                        "kids": [
+                            {
+                                "attrs": ["data-chatgpt-assistant-response="],
+                                "kids": [
+                                    {
+                                        "attrs": ["data-dil-response="],
+                                        "kids": [
+                                            {
+                                                "tag": "p",
+                                                "len": 5,
+                                                "attrs": ["data-d-component=text"],
+                                            },
+                                            {
+                                                "tag": "div",
+                                                "len": 20,
+                                                "kids": [
+                                                    {
+                                                        "attrs": [
+                                                            "data-code-block=true",
+                                                            "data-language=python",
+                                                        ],
+                                                        "kids": [{"tag": "pre"}],
+                                                    }
+                                                ],
+                                            },
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+    answer = f"{root} > :nth-child(3) > :nth-child(1) > :nth-child(1) > :nth-child(1)"
+    script = Script(
+        {
+            ("outline", turn1): {"value": {"kids": [{"attrs": ["data-turn-key=k1"]}]}},
+            ("outline", SELECTORS["turn"].format(k=2)): NOT_FOUND,
+            ("outline", SELECTORS["mermaid"]): NOT_FOUND,
+            ("outline", root): {"value": entries},
+            ("text", f"{root} > :nth-child(1) [data-user-message-bubble]"): {"value": "Hi!"},
+            ("text", f"{root} > :nth-child(2)"): {"value": "Worked for 5s"},
+            ("text", f"{answer} > :nth-child(1)"): {"value": "Here it is."},
+            ("text", f"{answer} > :nth-child(2) > :nth-child(1) pre"): {"value": "print(1)\n"},
+        }
+    )
+    copy = ChatGpt(script, sleep=lambda s: None).transcript(9, "s")
+    assert [(e.role.value, [(b.kind.value, b.text, b.lang) for b in e.blocks]) for e in copy] == [
+        ("prompt", [("text", "Hi!", "")]),
+        ("activity", [("text", "Worked for 5s", "")]),
+        ("answer", [("text", "Here it is.", ""), ("code", "print(1)", "python")]),
+    ]

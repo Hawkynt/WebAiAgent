@@ -27,3 +27,7 @@ def test_the_label_and_run_control_above_code_are_dropped() -> None:
     assert strip_code_chrome('Python\nRun\nprint("hi")', "python") == 'print("hi")'
     assert strip_code_chrome("JSON\n{\n}", "json") == "{\n}"
     assert strip_code_chrome("run()\n", "python") == "run()\n"
+
+
+def test_a_code_block_without_a_language_loses_its_label() -> None:
+    assert strip_code_chrome("Code\nWEBAIAGENT-REPORT", "") == "WEBAIAGENT-REPORT"
