@@ -94,6 +94,16 @@
   dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card);
            color: var(--text); width: min(560px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.35); }
+  .combo { position: relative; display: flex; }
+  .combo input { flex: 1; padding-right: 26px; }
+  .combo .open { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0;
+                 background: none; padding: 2px 6px; cursor: pointer; color: var(--muted); }
+  .combo ul { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0;
+              list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+              box-shadow: 0 6px 18px rgba(0,0,0,.25); max-height: 260px; overflow: auto; }
+  .combo li { padding: 4px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .combo li.on, .combo li:hover { background: var(--sel, rgba(80,130,255,.18)); }
+  .combo li.muted { cursor: default; background: none; }
   dialog pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px;
                max-height: 240px; overflow: auto; font: 13px/1.4 inherit; }
   .repos .count { flex: 0 0 auto; font-size: 11px; color: var(--muted); background: var(--bg);
@@ -141,8 +151,7 @@
   <section class="card">
     <h2>Repositories</h2>
     <form class="row" id="repo-form">
-      <input type="text" id="repo-input" placeholder="owner/name" autocomplete="off" list="repo-names">
-      <datalist id="repo-names"></datalist>
+      <div class="combo" style="flex:1"><input type="text" id="repo-input" placeholder="owner/name" autocomplete="off"></div>
       <button type="submit">Add</button>
     </form>
     <ul class="repos" id="repos"></ul>
@@ -188,8 +197,7 @@
         <option value="instant">Instant</option><option value="medium">Medium</option>
         <option value="high">High</option></select>
       <label for="opt-project">Project</label>
-      <input type="text" id="opt-project" list="projects" placeholder="no project" title="A ChatGPT project, by its name in the sidebar; a new name creates it">
-      <datalist id="projects"></datalist>
+      <div class="combo"><input type="text" id="opt-project" autocomplete="off" placeholder="no project" title="A ChatGPT project, by its name in the sidebar; a new name creates it"></div>
       <label for="opt-cleanup">When done</label>
       <select id="opt-cleanup" title="What becomes of a finished task's chat, done or failed; its tab is closed either way">
         <option value="keep">keep the chat</option><option value="archive">archive the chat</option>
@@ -232,6 +240,17 @@
     <div class="row" style="justify-content:flex-end;margin-top:10px">
       <button value="cancel" formnovalidate>Close</button>
       <button value="send" class="primary">Send</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="browser-dialog">
+  <form method="dialog">
+    <h3 style="margin-top:0">Which browser? <span id="browser-task"></span></h3>
+    <p class="muted">Several browsers are connected to AI Shell. Pick the one signed in to ChatGPT; the task goes on there.</p>
+    <select id="browser-pick"></select>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button value="cancel" formnovalidate>Close</button>
+      <button value="go" class="primary">Resume</button>
     </div>
   </form>
 </dialog>
@@ -315,21 +334,66 @@ function renderRepos() {
   if (!state.repos.length) $("repos").append(el("li", { class: "muted" }, "Add a repository above."));
 }
 
+// An input with a dropdown that can be typed into (U1, U4): the list opens on focus, click or ▾,
+// filters while typing; `load` gives the choices (may be async), `extra` a line for free text.
+function combo(input, load, extra) {
+  const box = input.parentElement, list = el("ul", { hidden: true });
+  const open = el("button", { type: "button", class: "open", tabindex: "-1", title: "Show the choices" }, "▾");
+  box.append(open, list);
+  let items = [], on = -1, loading = false;
+  const show = (choices) => {
+    const typed = input.value.trim().toLowerCase();
+    items = choices.filter((c) => !typed || c.toLowerCase().includes(typed));
+    const rows = items.map((c, i) => el("li", { class: i === on ? "on" : "",
+      onmousedown: (e) => { e.preventDefault(); pick(c); } }, c));
+    const more = extra && extra(input.value.trim(), choices);
+    if (more) rows.push(el("li", { class: "muted" }, more));
+    if (loading) rows.push(el("li", { class: "muted" }, "reading…"));
+    if (!rows.length) rows.push(el("li", { class: "muted" }, "nothing to suggest"));
+    list.replaceChildren(...rows);
+    list.hidden = false;
+  };
+  const refresh = async () => {
+    const r = load();
+    if (r instanceof Promise) {
+      loading = true; show([]);
+      let got = [];
+      try { got = await r; } finally { loading = false; }
+      if (!list.hidden) show(got);
+    } else show(r);
+  };
+  const pick = (c) => { input.value = c; list.hidden = true; input.dispatchEvent(new Event("change")); };
+  input.addEventListener("focus", () => { on = -1; refresh(); });
+  input.addEventListener("click", () => { if (list.hidden) { on = -1; refresh(); } });
+  input.addEventListener("input", () => { on = -1; refresh(); });
+  input.addEventListener("blur", () => { list.hidden = true; });
+  input.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      on = Math.max(-1, Math.min(items.length - 1, on + (e.key === "ArrowDown" ? 1 : -1)));
+      [...list.children].forEach((li, i) => li.classList.toggle("on", i === on));
+    } else if (e.key === "Enter" && on >= 0) { e.preventDefault(); pick(items[on]); }
+    else if (e.key === "Escape") list.hidden = true;
+  });
+  open.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (!list.hidden && document.activeElement === input) list.hidden = true; else input.focus(), refresh();
+  });
+}
+
 const repoNames = {};  // owner ("" = mine) → names, for the suggestions (U1)
 async function suggestRepos() {
   const typed = $("repo-input").value.trim();
   const owner = typed.includes("/") ? typed.split("/")[0] : "";
   if (!(owner in repoNames)) {
-    repoNames[owner] = [];
     try { repoNames[owner] = await api("/api/repo-names?owner=" + encodeURIComponent(owner)); }
-    catch (err) { delete repoNames[owner]; return; }
+    catch (err) { repoNames[owner] = []; }
   }
-  const all = [...new Set([...(repoNames[""] || []), ...(repoNames[owner] || [])])]
+  return [...new Set([...(repoNames[""] || []), ...(repoNames[owner] || [])])]
     .filter((r) => !state.repos.includes(r));
-  $("repo-names").replaceChildren(...all.map((r) => el("option", { value: r })));
 }
-$("repo-input").addEventListener("focus", suggestRepos);
-$("repo-input").addEventListener("input", suggestRepos);
+combo($("repo-input"), suggestRepos);
 
 $("repo-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -504,10 +568,14 @@ $("work").addEventListener("click", async () => {
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
     project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value,
   };
+  if (!options.browser && (state.browsers || []).length > 1) {
+    toast("Choose a browser first: " + state.browsers.join(" and ") + " are connected.");
+    $("opt-browser").focus();
+    return;
+  }
   if (options.project) {
     const seen = JSON.parse(localStorage.getItem("projects") || "[]").filter((p) => p !== options.project);
     localStorage.setItem("projects", JSON.stringify([options.project, ...seen].slice(0, 12)));
-    restoreProjects();
   }
   localStorage.setItem("options", JSON.stringify(options));
   $("work").disabled = true;
@@ -522,18 +590,27 @@ $("work").addEventListener("click", async () => {
   } catch (err) { toast(err.message); }
   renderBasket();
 });
-let chatProjects = {};  // browser → the projects its ChatGPT sidebar shows (U4)
-function restoreProjects() {
+const chatProjects = {};  // browser → its ChatGPT sidebar's projects, or a promise of them (U4)
+function knownProjects() {
   const seen = JSON.parse(localStorage.getItem("projects") || "[]");
-  const live = chatProjects[$("opt-browser").value] || [];
-  $("projects").replaceChildren(...[...new Set([...live, ...seen])].map((p) => el("option", { value: p })));
+  const live = chatProjects[$("opt-browser").value];
+  return [...new Set([...(Array.isArray(live) ? live : []), ...seen])];
 }
-$("opt-project").addEventListener("focus", async () => {
+async function projectChoices() {
   const browser = $("opt-browser").value;
-  if (browser in chatProjects) return;
-  chatProjects[browser] = [];
-  try { chatProjects[browser] = await api("/api/projects?browser=" + encodeURIComponent(browser)); restoreProjects(); }
-  catch (err) { delete chatProjects[browser]; }
+  if (!browser && (state.browsers || []).length > 1) return knownProjects();
+  if (!(browser in chatProjects)) {
+    chatProjects[browser] = api("/api/projects?browser=" + encodeURIComponent(browser))
+      .then((names) => (chatProjects[browser] = names))
+      .catch(() => (chatProjects[browser] = []));
+  }
+  await chatProjects[browser];
+  return knownProjects();
+}
+combo($("opt-project"), projectChoices, (typed, choices) => {
+  if (!$("opt-browser").value && (state.browsers || []).length > 1) return "choose a browser to see its projects";
+  if (typed && !choices.some((c) => c.toLowerCase() === typed.toLowerCase())) return "＋ “" + typed + "” is created as a new project";
+  return "";
 });
 (function restoreOptions() {
   const o = JSON.parse(localStorage.getItem("options") || "{}");
@@ -543,8 +620,8 @@ $("opt-project").addEventListener("focus", async () => {
   $("opt-ready").checked = !!o.ready;
   $("opt-project").value = o.project || "";
   $("opt-cleanup").value = o.cleanup || "keep";
-  restoreProjects();
 })();
+$("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));
 
 // -- copied conversations (S3.3d) ----------------------------------------------------------
 
@@ -704,6 +781,20 @@ async function act(t, action) {
       };
       return;
     }
+    if (action === "resume" && /^choose a browser/.test(t.status_full || t.status || "")) {
+      $("browser-task").textContent = t.id + " — " + t.repo + " " + t.issue;
+      const names = state.browsers || [];
+      $("browser-pick").replaceChildren(...names.map((b) => el("option", { value: b }, b)));
+      if (names.includes($("opt-browser").value)) $("browser-pick").value = $("opt-browser").value;
+      $("browser-dialog").showModal();
+      $("browser-dialog").onclose = async () => {
+        if ($("browser-dialog").returnValue !== "go") return;
+        try { await api("/api/tasks/" + t.id + "/resume", { browser: $("browser-pick").value }); toast("Resuming in " + $("browser-pick").value + "…", true); }
+        catch (err) { toast(err.message); }
+        setTimeout(refresh, 400);
+      };
+      return;
+    }
     if (action === "cancel" && !confirm("Cancel " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat stays open.")) return;
     await api("/api/tasks/" + t.id + "/" + action, {});
     toast(action === "cancel" ? "Cancelling…" : "Resuming…", true);
@@ -723,8 +814,9 @@ function renderHeader() {
   $("banner").textContent = state.banner || "";
   const pick = $("opt-browser"), names = state.browsers || [];
   if (pick.options.length - 1 !== names.length) {
-    const keep = pick.value || JSON.parse(localStorage.getItem("options") || "{}").browser || "";
-    pick.replaceChildren(el("option", { value: "" }, "bridge default"), ...names.map((b) => el("option", { value: b }, b)));
+    const keep = pick.value || localStorage.getItem("browser") || JSON.parse(localStorage.getItem("options") || "{}").browser || "";
+    const none = names.length > 1 ? "choose a browser" : "bridge default";
+    pick.replaceChildren(el("option", { value: "" }, none), ...names.map((b) => el("option", { value: b }, b)));
     if (names.includes(keep)) pick.value = keep;
   }
 }
