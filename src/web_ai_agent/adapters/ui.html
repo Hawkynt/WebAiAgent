@@ -67,6 +67,7 @@
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ell { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mark { cursor: pointer; margin-right: 2px; }
+  tr.pickable { cursor: pointer; }
   @keyframes flash { from { outline: 3px solid var(--accent, #0969da); } to { outline: 3px solid transparent; } }
   tr.flash { animation: flash 2s ease-out; }
   .label { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px;
@@ -475,9 +476,17 @@ function issueRow(i) {
   const mark = marks;
   const body = (i.body || "").trim();
   const tip = i.title + (body ? "\n\n" + (body.length > 3000 ? body.slice(0, 3000) + "…" : body) : "");
-  return el("tr", {},
+  return el("tr", { class: free(i) ? "pickable" : "",
+                    onmousedown: (e) => { if (e.shiftKey) e.preventDefault(); },  // no text selection on Shift-click
+                    onclick: (e) => { if (!e.target.closest("a, .mark")) pickClick(i, e); },
+                    ondblclick: (e) => {
+                      if (e.target.closest("a, .mark, input") || !free(i)) return;
+                      picked.delete(i.number);
+                      basket.push({ repo: i.repo, number: i.number, title: i.title });
+                      saveBasket(); renderIssues();
+                    } },
     el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !free(i), checked: picked.has(i.number),
-                               onchange: (e) => { e.target.checked ? picked.add(i.number) : picked.delete(i.number); renderIssues(); } })),
+                               onclick: (e) => { e.stopPropagation(); pickClick(i, e); } })),
     el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
     el("td", { class: "ell", title: tip }, i.title),
     el("td", {}, i.labels.map(labelChip)),
@@ -498,11 +507,30 @@ function groupRow(name, due, members, shut) {
       el("span", { class: "due" }, "(" + members.length + ")" + (due ? " · due " + due.slice(0, 10) : ""))));
 }
 
+let anchor = null;      // the issue number clicked last, where a Shift-click range starts (U3)
+let shownOrder = [];    // the issue numbers as the list shows them, collapsed groups left out
+
+function pickClick(i, e) {
+  if (!free(i)) return;
+  const from = shownOrder.indexOf(anchor), to = shownOrder.indexOf(i.number);
+  if (e.shiftKey && from >= 0 && to >= 0) {
+    const on = picked.has(anchor);
+    const byNumber = new Map(issues.map((x) => [x.number, x]));
+    for (const n of shownOrder.slice(Math.min(from, to), Math.max(from, to) + 1))
+      if (free(byNumber.get(n))) on ? picked.add(n) : picked.delete(n);
+  } else {
+    picked.has(i.number) ? picked.delete(i.number) : picked.add(i.number);
+    anchor = i.number;
+  }
+  renderIssues();
+}
+
 function renderIssues() {
   const shown = shownIssues();
+  shownOrder = [];
   const rows = [];
   const withMilestone = shown.some((i) => i.milestone);
-  if (!withMilestone) rows.push(...shown.map(issueRow));
+  if (!withMilestone) { rows.push(...shown.map(issueRow)); shownOrder.push(...shown.map((i) => i.number)); }
   else {
     const groups = new Map();
     for (const i of shown) {
@@ -520,7 +548,10 @@ function renderIssues() {
     for (const k of order) {
       const name = k || "No milestone";
       rows.push(groupRow(name, groups.get(k).due, groups.get(k).members, shut.has(name)));
-      if (!shut.has(name)) rows.push(...groups.get(k).members.map(issueRow));
+      if (!shut.has(name)) {
+        rows.push(...groups.get(k).members.map(issueRow));
+        shownOrder.push(...groups.get(k).members.map((i) => i.number));
+      }
     }
   }
   if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 5, class: "empty" },
