@@ -296,3 +296,21 @@ def test_a_task_that_does_not_park_keeps_its_tab_S5_13() -> None:
     t = replace(working(), session_url=url, generating_since=T0)
     _, d = decide(t, Observation(Look.GENERATING, answer_id="a1", url=url), T0 + 600, L)
     assert d.act is Act.WAIT
+
+
+def test_each_used_recovery_doubles_the_wait_before_the_next_S5_5() -> None:
+    t = working(recoveries=2, seen_generating=True, idle_since=T0)
+    idle = Observation(Look.IDLE, answer_id="", url="https://chatgpt.com/c/x")
+    _, d = decide(t, idle, T0 + 4 * L.send_grace - 1, L)
+    assert d.act is Act.WAIT
+    _, d = decide(t, idle, T0 + 4 * L.send_grace + 1, L)
+    assert d.act is Act.NUDGE
+
+
+def test_an_unanswered_message_waits_longer_after_earlier_recoveries_S5_5() -> None:
+    t = working(recoveries=1)
+    idle = Observation(Look.IDLE, answer_id="", url="https://chatgpt.com/c/x")
+    _, d = decide(t, idle, T0 + L.send_grace + 1, L)
+    assert d.act is Act.WAIT
+    _, d = decide(t, idle, T0 + 2 * L.send_grace + 1, L)
+    assert d.act is Act.RESEND

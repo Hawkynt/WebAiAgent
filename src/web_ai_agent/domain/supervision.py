@@ -170,13 +170,14 @@ def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task,
 
     idle_since = task.idle_since if task.idle_since is not None else now
     task = replace(task, idle_since=idle_since, generating_since=None)
+    grace = limits.send_grace * 2**task.recoveries  # S5.5: each used recovery doubles it
     if not task.seen_generating:  # S5.5
-        if now - (task.sent_at or now) <= limits.send_grace:
+        if now - (task.sent_at or now) <= grace:
             return task, Decision(Act.WAIT, "waiting for the answer to start")
         if not task.resent:
             return task, Decision(Act.RESEND, "the message seems lost")
         return _recovery(task, o.can_retry, "the message was not answered twice", limits)
-    if now - idle_since <= limits.send_grace:
+    if now - idle_since <= grace:
         return task, Decision(Act.WAIT, "answer ended without a new message")
     return _recovery(task, o.can_retry, "the answer vanished", limits)
 

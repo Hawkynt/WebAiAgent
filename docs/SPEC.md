@@ -209,6 +209,10 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   same turn), and it stayed so for `quietSeconds` (5).
 - **S5.5 Lost message.** **Given** a message was sent and no new answer and no `generating` were seen
   for `sendGraceSeconds` (90), **then** the message is sent again once; a second miss is an `error`.
+  The same holds for an answer that ended without a new message ("the answer vanished"). Each
+  recovery a task has already used doubles that wait (90 s, 3, 6, 12, 24 min), so `maxRecoveries`
+  spans about 45 minutes: on 2026-12-14 ChatGPT left five PB-Compiler chats unanswered for ~25 min
+  (generating, then dropping the turn); with a fixed wait all five failed within 15 min.
 - **S5.6 Tab lost.** **Given** `tab-missing`, **then** the session URL is opened in a new tab and the
   task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A
   just-sent chat's temporary address (`/c/local-…`) is not a session URL: reopened, it shows an empty
