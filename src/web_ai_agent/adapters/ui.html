@@ -479,7 +479,8 @@ function issueRow(i) {
   const body = (i.body || "").trim();
   const tip = i.title + (body ? "\n\n" + (body.length > 3000 ? body.slice(0, 3000) + "…" : body) : "");
   return el("tr", { class: free(i) ? "pickable" : "",
-                    onmousedown: (e) => { if (e.shiftKey) e.preventDefault(); },  // no text selection on Shift-click
+                    // no text selection on Shift-click, no table-cell selection on Ctrl-click (Firefox)
+                    onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
                     onclick: (e) => { if (!e.target.closest("a, .mark")) pickClick(i, e); },
                     ondblclick: (e) => {
                       if (e.target.closest("a, .mark, input") || !free(i)) return;
@@ -513,14 +514,13 @@ let anchor = null;      // the issue number clicked last, where a Shift-click ra
 let shownOrder = [];    // the issue numbers as the list shows them, collapsed groups left out
 
 function pickClick(i, e) {
-  if (!free(i)) return;
   const from = shownOrder.indexOf(anchor), to = shownOrder.indexOf(i.number);
   if (e.shiftKey && from >= 0 && to >= 0) {
     const on = picked.has(anchor);
     const byNumber = new Map(issues.map((x) => [x.number, x]));
     for (const n of shownOrder.slice(Math.min(from, to), Math.max(from, to) + 1))
       if (free(byNumber.get(n))) on ? picked.add(n) : picked.delete(n);
-  } else {
+  } else if (free(i)) {
     picked.has(i.number) ? picked.delete(i.number) : picked.add(i.number);
     anchor = i.number;
   }
