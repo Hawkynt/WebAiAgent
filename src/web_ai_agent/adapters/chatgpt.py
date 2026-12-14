@@ -356,13 +356,14 @@ class ChatGpt:
 
     def _chat_menu_item(self, tab: int, name: str, say: str) -> None:
         self.bridge.cmd("press", tab=tab, selector=SELECTORS["chat_menu"], key="Enter", say=say)
-        self.sleep(0.5)
-        for k in range(1, 16):
-            item = SELECTORS["chat_menu_item"].format(k=k)
-            text = self._text(tab, item, say)
-            if text.strip().splitlines()[:1] == [name]:
-                self.bridge.cmd("press", tab=tab, selector=item, key="Enter", say=say)
-                return
+        for _ in range(3):  # a menu still drawing reads as empty: look again
+            self.sleep(0.5)
+            for k in range(1, 16):
+                item = SELECTORS["chat_menu_item"].format(k=k)
+                text = self._text(tab, item, say)
+                if text.strip().splitlines()[:1] == [name]:
+                    self.bridge.cmd("press", tab=tab, selector=item, key="Enter", say=say)
+                    return
         self.bridge.cmd("press", tab=tab, key="Escape", say=say)
         raise ChatError(f"{name} not in the chat menu")
 

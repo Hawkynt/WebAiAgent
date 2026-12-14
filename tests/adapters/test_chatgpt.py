@@ -376,6 +376,22 @@ def test_a_confirm_button_with_other_text_is_not_clicked_S6_5() -> None:
     assert chat.url == "https://chatgpt.com/c/abc"
 
 
+def test_a_menu_still_drawing_is_read_again_before_giving_up_S6_5() -> None:
+    chat = ChatPage()
+    real = chat.cmd
+    late = {"reads": 0}
+
+    def slow(name: str, **args: Any) -> dict[str, Any]:
+        if name == "text" and "menuitem" in str(args.get("selector")) and late["reads"] < 15:
+            late["reads"] += 1  # the first pass over the menu finds nothing yet
+            raise ChatError("not found")
+        return real(name, **args)
+
+    chat.cmd = slow  # type: ignore[method-assign]
+    ChatGpt(chat, sleep=lambda s: None).remove(9, "delete", "s")
+    assert chat.url == "https://chatgpt.com/"
+
+
 def test_a_missing_menu_item_fails_loudly() -> None:
     chat = ChatPage()
     chat.MENU = {1: "Rename"}
