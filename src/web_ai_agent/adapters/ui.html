@@ -66,6 +66,9 @@
   th.sort:hover { color: var(--text); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ell { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { cursor: pointer; margin-right: 2px; }
+  @keyframes flash { from { outline: 3px solid var(--accent, #0969da); } to { outline: 3px solid transparent; } }
+  tr.flash { animation: flash 2s ease-out; }
   .label { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px;
            background: var(--s-grey); margin-right: 3px; }
   .muted { color: var(--muted); }
@@ -452,11 +455,24 @@ function toggleCollapsed(name) {
   renderIssues();
 }
 
+function showTask(id) {
+  const row = document.querySelector('#grid tr[data-id="' + id + '"]');
+  if (!row) { toast("Task " + id + " is not in the list.", false); return; }
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+}
+
 function issueRow(i) {
-  const mark = i.task
-    ? el("span", { title: "in flight as " + i.task.id + " (" + i.task.state + ")" }, i.task.emoji)
-    : i.has_pr ? el("span", { title: "an open pull request references this issue" }, "🔗")
-    : inBasket(i.repo, i.number) ? el("span", { title: "in the basket" }, "🧺") : "";
+  const marks = [];
+  if (i.task) marks.push(el("span", { class: "mark", title: "in flight as " + i.task.id + " (" + i.task.state + ") — click to show it",
+                                      onclick: () => showTask(i.task.id) }, i.task.emoji));
+  else if (inBasket(i.repo, i.number)) marks.push(el("span", { title: "in the basket" }, "🧺"));
+  for (const t of (i.tried || []).slice(0, 3))
+    marks.push(el("span", { class: "mark", onclick: () => showTask(t.id),
+      title: "tried as " + t.id + " (" + t.state + ")" + (t.pr ? "\n" + t.pr : "") + (t.reason ? "\n" + t.reason : "") + "\nclick to show it" }, t.emoji));
+  if ((i.tried || []).length > 3) marks.push(el("span", { title: i.tried.length + " tries in all" }, "+" + (i.tried.length - 3)));
+  if (i.has_pr) marks.push(el("span", { title: "an open pull request references this issue" }, "🔗"));
+  const mark = marks;
   const body = (i.body || "").trim();
   const tip = i.title + (body ? "\n\n" + (body.length > 3000 ? body.slice(0, 3000) + "…" : body) : "");
   return el("tr", {},

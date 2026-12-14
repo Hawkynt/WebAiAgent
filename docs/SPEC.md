@@ -424,8 +424,10 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   `<state dir>/repos.json`. Typing suggests the owner's own repositories, and once an `owner/` is
   typed, that owner's (`gh repo list`). Each listed repository shows its number of open issues.
 - **U2 Issues.** Choosing a repository lists its open issues (oldest first): number, title, labels,
-  age, and a mark when an open pull request already references the issue or an unsettled task works
-  on it. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
+  age, and a mark when an open pull request already references the issue, an unsettled task works
+  on it, or earlier tasks settled on it (their state emojis, newest first, each with its PR or
+  reason on hover; clicking one shows that task in the list below). An issue only settled tasks
+  touched can be picked again. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
   filter narrows the list by text; below the list, "<shown> of <all> issues". Issues in milestones are
   grouped under them (by due date, then title; issues without one last): a group can be collapsed and
   expanded (remembered), and its checkbox picks or drops all its shown, free issues at once.

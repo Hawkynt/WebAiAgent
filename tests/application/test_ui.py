@@ -61,6 +61,36 @@ def test_issues_carry_the_task_already_working_on_them_U2() -> None:
     ]
 
 
+def test_issues_carry_the_settled_tasks_that_tried_them_newest_first_U2() -> None:
+    gh = FakeGitHub()
+    gh.listed["octo/widgets"] = [issue(1), issue(2)]
+    failed = Task(
+        id="t1", repo="octo/widgets", created_at=1, issue=1, state=TaskState.FAILED, reason="stuck"
+    )
+    done = Task(
+        id="t2",
+        repo="octo/widgets",
+        created_at=2,
+        issue=1,
+        state=TaskState.DONE,
+        pr="https://github.com/octo/widgets/pull/9",
+    )
+    ui, _, _ = service(failed, done, gh=gh)
+    first, second = ui.issues("octo/widgets")
+    assert first["task"] is None
+    assert first["tried"] == [
+        {
+            "id": "t2",
+            "state": "done",
+            "emoji": "✅",
+            "pr": "https://github.com/octo/widgets/pull/9",
+            "reason": "",
+        },
+        {"id": "t1", "state": "failed", "emoji": "❌", "pr": None, "reason": "stuck"},
+    ]
+    assert second["tried"] == []
+
+
 def test_work_creates_one_queued_task_per_basket_item_with_the_options_U4() -> None:
     ui, store, _ = service()
     result = ui.work(

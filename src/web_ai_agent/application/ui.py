@@ -105,6 +105,10 @@ class UiService:
     def issues(self, repo: str) -> list[dict[str, Any]]:
         repo = parse_repo(repo)
         flying = self._in_flight()
+        tried: dict[int, list[Task]] = {}
+        for old in sorted(self.store.all(), key=lambda o: -o.created_at):
+            if old.repo == repo and old.issue is not None and old.state.settled:
+                tried.setdefault(old.issue, []).append(old)
         out = []
         for i in self.github.issue_summaries(repo):
             t = flying.get((repo, i.number))
@@ -128,6 +132,16 @@ class UiService:
                     "task": None
                     if t is None
                     else {"id": t.id, "state": t.state.value, "emoji": STATE_LOOK[t.state][0]},
+                    "tried": [
+                        {
+                            "id": s.id,
+                            "state": s.state.value,
+                            "emoji": STATE_LOOK[s.state][0],
+                            "pr": s.pr,
+                            "reason": s.reason,
+                        }
+                        for s in tried.get(i.number, [])
+                    ],
                 }
             )
         return out
