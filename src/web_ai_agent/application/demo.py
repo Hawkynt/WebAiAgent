@@ -269,8 +269,13 @@ def service(now: Callable[[], float]) -> UiService:
         store.save(t)
     github = _GitHub()
 
+    workers = [3]
+
     def post(change: Callable[[], None]) -> None:
         change()
+
+    def set_parallel(n: int) -> None:
+        workers[0] = n
 
     def info() -> dict[str, Any]:
         return {
@@ -278,6 +283,7 @@ def service(now: Callable[[], float]) -> UiService:
             "supervisor": "demo — nothing is sent anywhere",
             "browsers": ["firefox", "vivaldi"],
             "banner": "Demo data: invented repositories and tasks; Work only adds queued rows.",
+            "parallel": workers[0],
         }
 
     return UiService(
@@ -290,4 +296,5 @@ def service(now: Callable[[], float]) -> UiService:
         info,
         transcripts=_Transcripts(),
         projects=lambda _browser: ["GitHub", "Widgets", "Work"],
+        on_parallel=set_parallel,
     )

@@ -237,3 +237,21 @@ def test_retrying_a_task_that_did_not_fail_is_refused_at_once_S3_5a() -> None:
     with pytest.raises(ValueError, match="not failed"):
         ui.retry("t1")
     assert posted == []
+
+
+def test_the_parallel_number_goes_through_the_supervisor_U5a() -> None:
+    ui, _, posted = service()
+    got: list[int] = []
+    ui.on_parallel = got.append
+    ui.set_parallel(7)
+    assert got == []
+    posted.pop()()
+    assert got == [7]
+
+
+@pytest.mark.parametrize("n", [0, 51, -2])
+def test_a_parallel_number_out_of_range_is_refused_U5a(n: int) -> None:
+    ui, _, posted = service()
+    with pytest.raises(ValueError, match="1 to 50"):
+        ui.set_parallel(n)
+    assert posted == []

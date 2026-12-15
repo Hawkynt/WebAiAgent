@@ -460,3 +460,16 @@ def test_a_parked_chat_is_reopened_to_be_cleaned_up_S5_13() -> None:
     assert store.load("t000012").state is TaskState.FAILED
     assert any(e.startswith("delete ") for e in chat.events)
     assert not chat.tabs  # no tab left open
+
+
+def test_raising_parallel_starts_queued_tasks_on_the_next_tick_lowering_stops_none_U5a() -> None:
+    chat = FakeChat(always_pr, generating_ticks=50)
+    sup, store, _ = make(chat, None, 1, task(12), task(13), task(14))
+    sup.tick()
+    assert sum(t.state.running for t in store.all()) == 1
+    sup.post(lambda: sup.set_parallel(3))
+    sup.tick()
+    assert sum(t.state.running for t in store.all()) == 3
+    sup.post(lambda: sup.set_parallel(1))
+    sup.tick()
+    assert sum(t.state.running for t in store.all()) == 3  # running tasks finish

@@ -44,6 +44,9 @@ class Service:
     def retry(self, task_id: str) -> None:
         self.calls.append(("retry", task_id))
 
+    def set_parallel(self, n: int) -> None:
+        self.calls.append(("parallel", n))
+
     def resume(self, task_id: str, browser: str | None = None) -> None:
         self.calls.append(("resume", (task_id, browser) if browser else task_id))
 
@@ -192,3 +195,9 @@ def test_retry_reaches_the_service_S3_5a(served: tuple[Service, int]) -> None:
     service, port = served
     call(port, "POST", "/api/tasks/t1/retry", {})
     assert service.calls == [("retry", "t1")]
+
+
+def test_the_parallel_number_reaches_the_service_U5a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/parallel", {"parallel": 6})
+    assert service.calls == [("parallel", 6)]

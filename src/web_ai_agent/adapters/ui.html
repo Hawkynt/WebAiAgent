@@ -148,6 +148,8 @@
 <header>
   <h1>🤖 WebAiAgent</h1>
   <span class="sub" id="supervisor"></span>
+  <label class="sub" id="parallel-box" hidden title="How many tasks run at once. More starts queued tasks at once; fewer lets the running ones finish.">
+    at once <input type="number" id="parallel" min="1" max="50" style="width:4em"></label>
   <div class="chips" id="counts"></div>
 </header>
 <div class="banner" id="banner" hidden></div>
@@ -816,6 +818,15 @@ for (const th of document.querySelectorAll("#grid th.sort"))
     renderGrid();
   });
 $("show").addEventListener("change", renderGrid);
+$("parallel").addEventListener("change", async () => {
+  const n = parseInt($("parallel").value, 10);
+  try {
+    await api("/api/parallel", { parallel: n });
+    toast(n + " at once" + (n > state.parallel ? ": queued tasks start now." : n < state.parallel ? ": running tasks finish first." : "."), true);
+    state.parallel = n;
+  } catch (err) { toast(err.message); $("parallel").value = state.parallel; }
+  setTimeout(refresh, 400);
+});
 
 async function act(t, action) {
   try {
@@ -861,6 +872,9 @@ function renderHeader() {
     return el("span", { class: "chip", style: "background:var(--s-" + t.colour + ")", title: counts[s] + " " + s }, t.emoji + " " + counts[s]);
   }));
   $("supervisor").textContent = state.supervisor || "";
+  const par = $("parallel");
+  $("parallel-box").hidden = state.parallel == null;
+  if (state.parallel != null && document.activeElement !== par) par.value = state.parallel;
   $("banner").hidden = !state.banner;
   $("banner").textContent = state.banner || "";
   const pick = $("opt-browser"), names = state.browsers || [];

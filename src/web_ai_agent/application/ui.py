@@ -25,7 +25,9 @@ class UiService:
         info: Callable[[], dict[str, Any]] | None = None,
         transcripts: Transcripts | None = None,
         projects: Callable[[str | None], list[str]] | None = None,
+        on_parallel: Callable[[int], None] | None = None,
     ) -> None:
+        self.on_parallel = on_parallel or (lambda _n: None)  # U5a, run on the supervisor's thread
         self.transcripts = transcripts
         self.list_projects = projects or (lambda _browser: [])
         self._cache: dict[str, tuple[float, Any]] = {}
@@ -196,6 +198,11 @@ class UiService:
     def cancel(self, task_id: str) -> None:
         self.store.load(task_id)
         self.post(lambda: control.cancel(self.store, task_id, self.now()))
+
+    def set_parallel(self, n: int) -> None:
+        if not 1 <= n <= 50:
+            raise ValueError("the parallel workers are 1 to 50")
+        self.post(lambda: self.on_parallel(n))
 
     def retry(self, task_id: str) -> None:
         t = self.store.load(task_id)

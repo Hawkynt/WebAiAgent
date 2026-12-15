@@ -231,14 +231,14 @@ def _supervise(
     )
     server = None
     if not getattr(args, "no_ui", True):
-        what = f"supervising, {args.parallel} at once"
         server = _page(
             args.ui_port,
             store,
             args.state_dir,
             sup.post,
-            lambda: _info(args.port, what),
+            lambda: {**_info(args.port, "supervising"), "parallel": sup.parallel},
             args.port,
+            sup.set_parallel,
         )
     try:
         sup.run(watch=watch)
@@ -315,6 +315,7 @@ def _page(
     post: Callable[[Callable[[], None]], None],
     info: Callable[[], dict[str, object]],
     bridge_port: int = 8765,
+    on_parallel: Callable[[int], None] | None = None,
 ) -> Any:
     """U0: serve the page beside a supervising command and open it; a taken port most likely
     is a running `ui`, so that page is opened instead."""
@@ -336,6 +337,7 @@ def _page(
         info,
         transcripts=TranscriptStore(root),
         projects=_projects(bridge_port),
+        on_parallel=on_parallel,
     )
     try:
         server = make_server(service, port)
@@ -379,11 +381,16 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
     def info() -> dict[str, object]:
         found = known_browsers()
         if "s" in holder:
-            what = f"supervising, {args.parallel} at once"
+            what = "supervising"
         else:
             what = f"tasks are worked by another webaiagent (pid {lock.holder()})"
         banner = "" if found else f"The aishell bridge on port {args.bridge_port} does not answer."
-        return {"supervisor": what, "browsers": found, "banner": banner}
+        return {"supervisor": what, "browsers": found, "banner": banner, "parallel": args.parallel}
+
+    def set_parallel(n: int) -> None:  # U5a: kept for a supervisor that takes the lock later
+        args.parallel = n
+        if "s" in holder:
+            holder["s"].set_parallel(n)
 
     def post(change: Callable[[], None]) -> None:
         sup = holder.get("s")
@@ -427,6 +434,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             info,
             transcripts=TranscriptStore(root),
             projects=_projects(args.bridge_port),
+            on_parallel=set_parallel,
         )
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
     try:

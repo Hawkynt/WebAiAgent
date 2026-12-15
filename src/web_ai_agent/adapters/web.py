@@ -34,6 +34,8 @@ class UiPort(Protocol):
 
     def retry(self, task_id: str) -> None: ...
 
+    def set_parallel(self, n: int) -> None: ...
+
     def repo_counts(self) -> dict[str, int | None]: ...
 
     def repo_names(self, owner: str = "") -> list[str]: ...
@@ -166,6 +168,9 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     return {"ok": True}
                 if path == "/api/repos/remove":
                     service.remove_repo(str(body.get("repo", "")))
+                    return {"ok": True}
+                if path == "/api/parallel":
+                    service.set_parallel(int(body.get("parallel", 0)))
                     return {"ok": True}
                 if path == "/api/work":
                     return service.work(

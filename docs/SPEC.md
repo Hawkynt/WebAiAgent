@@ -510,6 +510,10 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   | done | ✅ | green |
   | failed | ❌ | red |
 
+- **U5a Parallel workers.** The header shows how many tasks run at once (`--parallel`, default 3) in
+  a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
+  supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
+  and queued ones wait until fewer than the new number run. The number holds until the process ends.
 - **U6 Safety.** The page and its API answer only on the loopback interface and only to a `Host` of
   `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
   must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.

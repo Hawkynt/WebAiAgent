@@ -129,6 +129,10 @@ class Supervisor:
             if t is not before:
                 self._save(t)
 
+    def set_parallel(self, n: int) -> None:
+        """U5a: more starts queued tasks on the next tick; fewer stops none of the running ones."""
+        self.parallel = n
+
     def resume_paused(self, only: set[str] | None = None) -> None:
         """Lift every pause (S5.9: after the owner signed in again)."""
         now = self.clock.now()
