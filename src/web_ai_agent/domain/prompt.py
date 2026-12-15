@@ -57,6 +57,16 @@ def again(pick: int = 0) -> str:
 
 
 def _where(task: Task) -> str:
+    again = (
+        f"\nAn earlier attempt already opened {task.pr}: please continue on its branch and update "
+        "that pull request instead of opening another."
+        if task.pr
+        else ""
+    )
+    return _push(task) + again
+
+
+def _push(task: Task) -> str:
     if task.delivery is Delivery.FORK and task.fork:
         return (
             f"You cannot push to {task.repo}. Push your branch to the fork {task.fork} and open "

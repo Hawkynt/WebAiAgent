@@ -222,3 +222,18 @@ def test_a_failed_tasks_row_says_why_with_the_chats_explanation_U5() -> None:
     assert row["why"] == "ChatError: gave up\n\nThe connector timed out."
     assert "Explanation: The connector timed out." in row["status_full"]
     assert row["transcript"] is False
+
+
+def test_a_failed_task_is_retried_through_the_supervisor_S3_5a_U5() -> None:
+    failed = replace(Task(id="t1", repo="o/r", created_at=0, issue=1), state=TaskState.FAILED)
+    ui, store, posted = service(failed)
+    ui.retry("t1")
+    posted.pop()()
+    assert store.load("t1").state is TaskState.QUEUED
+
+
+def test_retrying_a_task_that_did_not_fail_is_refused_at_once_S3_5a() -> None:
+    ui, _, posted = service(replace(Task(id="t1", repo="o/r", created_at=0), state=TaskState.DONE))
+    with pytest.raises(ValueError, match="not failed"):
+        ui.retry("t1")
+    assert posted == []

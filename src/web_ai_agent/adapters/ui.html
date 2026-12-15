@@ -776,7 +776,7 @@ function sortValue(t, key) {
 
 function renderGrid() {
   const show = $("show").value;
-  let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.length);
+  let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
   if (sortKey !== "created_at")
     tasks = [...tasks].sort((a, b) => {
       const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
@@ -802,11 +802,11 @@ function renderGrid() {
       el("td", { style: "white-space:nowrap" },
         t.transcript ? el("button", { class: "x", title: "Read the copied conversation", onclick: () => showTalk(t) }, "📜") : "",
         // A settled chat that was archived or deleted leads nowhere: only a kept or live one is linked.
-        t.chat && (t.actions.length || t.cleanup === "keep")
+        t.chat && (t.actions.includes("cancel") || t.cleanup === "keep")
           ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
       el("td", { class: "acts" }, t.actions.map((a) => el("button", {
         class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
-        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel" }[a]))));
+        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry" }[a]))));
   }));
   $("no-tasks").hidden = state.tasks.length > 0;
 }
@@ -848,7 +848,7 @@ async function act(t, action) {
     }
     if (action === "cancel" && !confirm("Cancel " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat stays open.")) return;
     await api("/api/tasks/" + t.id + "/" + action, {});
-    toast(action === "cancel" ? "Cancelling…" : "Resuming…", true);
+    toast({ cancel: "Cancelling…", retry: "Queued again as a fresh attempt." }[action] || "Resuming…", true);
     setTimeout(refresh, 400);
   } catch (err) { toast(err.message); }
 }

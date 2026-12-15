@@ -60,6 +60,8 @@ def change(task: Task) -> str:
 
 
 def actions(task: Task) -> list[str]:
+    if task.state is TaskState.FAILED:
+        return ["retry"]  # S3.5a
     if task.state.settled:
         return []
     first = {TaskState.NEEDS_INPUT: ["answer"], TaskState.PAUSED: ["resume"]}.get(task.state, [])

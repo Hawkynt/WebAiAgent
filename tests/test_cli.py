@@ -34,5 +34,5 @@ def test_supervising_commands_bring_the_page_along_U0() -> None:
 
 def test_the_parser_still_lists_every_command() -> None:
     text = parser().format_help()
-    for name in ("run", "issues", "status", "answer", "resume", "cancel", "ui", "doctor"):
+    for name in ("run", "issues", "status", "answer", "resume", "cancel", "retry", "ui", "doctor"):
         assert name in text

@@ -38,3 +38,11 @@ def resume(store: Store, task_id: str, now: float, browser: str | None = None) -
                 backoff_until=None,
             )
         )
+
+
+def retry(store: Store, task_id: str, now: float) -> None:
+    """Queue a failed task again as a fresh attempt (S3.5a)."""
+    t = store.load(task_id)
+    if t.state is not TaskState.FAILED:
+        raise ValueError(f"{t.id} has not failed ({t.state.value})")
+    store.save(t.retried(now))

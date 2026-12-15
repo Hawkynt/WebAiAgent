@@ -1,5 +1,7 @@
 """SPEC §4.1, §4.2 — what is said to the provider."""
 
+from dataclasses import replace
+
 from web_ai_agent.domain.prompt import (
     WORDINGS,
     answer_message,
@@ -161,3 +163,10 @@ def test_checks_the_connector_cannot_start_are_listed_not_asked_about() -> None:
     p = work_prompt(ISSUE_TASK)
     assert "cannot start workflows" in p
     order(p, "samples, fixtures", "cannot start workflows", "question")
+
+
+def test_a_retried_task_with_a_pull_request_continues_it_S3_5a() -> None:
+    pr = "https://github.com/octo/widgets/pull/9"
+    text = work_prompt(replace(ISSUE_TASK, pr=pr))
+    assert pr in text and "instead of opening another" in text
+    assert "instead of opening another" not in work_prompt(ISSUE_TASK)

@@ -73,6 +73,7 @@ def test_actions_follow_the_state() -> None:
         "cancel",
     ]
     assert task_row(replace(started(), state=TaskState.DONE), T0)["actions"] == []
+    assert task_row(replace(started(), state=TaskState.FAILED), T0)["actions"] == ["retry"]
 
 
 def test_a_text_issue_has_no_issue_link() -> None:

@@ -41,6 +41,9 @@ class Service:
     def cancel(self, task_id: str) -> None:
         self.calls.append(("cancel", task_id))
 
+    def retry(self, task_id: str) -> None:
+        self.calls.append(("retry", task_id))
+
     def resume(self, task_id: str, browser: str | None = None) -> None:
         self.calls.append(("resume", (task_id, browser) if browser else task_id))
 
@@ -183,3 +186,9 @@ def test_resume_carries_the_chosen_browser_S5_9a(served: tuple[Service, int]) ->
     service, port = served
     call(port, "POST", "/api/tasks/t1/resume", {"browser": "vivaldi"})
     assert service.calls == [("resume", ("t1", "vivaldi"))]
+
+
+def test_retry_reaches_the_service_S3_5a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/tasks/t1/retry", {})
+    assert service.calls == [("retry", "t1")]

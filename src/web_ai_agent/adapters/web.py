@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 HEADER = "X-WebAiAgent"
-_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume)$")
+_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume|retry)$")
 _TRANSCRIPT = re.compile(r"^/api/tasks/(t[0-9a-f]+)/transcript$")
 
 
@@ -31,6 +31,8 @@ class UiPort(Protocol):
     def cancel(self, task_id: str) -> None: ...
 
     def resume(self, task_id: str, browser: str | None = None) -> None: ...
+
+    def retry(self, task_id: str) -> None: ...
 
     def repo_counts(self) -> dict[str, int | None]: ...
 
@@ -177,6 +179,8 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     service.answer(task_id, str(body.get("text", "")))
                 elif action == "cancel":
                     service.cancel(task_id)
+                elif action == "retry":
+                    service.retry(task_id)
                 else:
                     service.resume(task_id, str(body.get("browser") or "") or None)
                 return {"ok": True}

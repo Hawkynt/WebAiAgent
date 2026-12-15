@@ -154,6 +154,35 @@ class Task:
             history=(*self.history, Event(now, state.value, reason)),
         )
 
+    def retried(self, now: float) -> Task:
+        """A failed task as a fresh attempt (S3.5a): a new chat; its identity, options, history and
+        pull request stay."""
+        fresh = Task(id=self.id, repo=self.repo, created_at=self.created_at)
+        keep = {
+            f: getattr(self, f)
+            for f in (
+                "issue",
+                "issue_title",
+                "issue_text",
+                "base",
+                "delivery",
+                "fork",
+                "provider",
+                "browser",
+                "chat_url",
+                "model",
+                "thinking",
+                "project",
+                "cleanup",
+                "park",
+                "ready_when_done",
+                "commit_style",
+                "history",
+                "pr",
+            )
+        }
+        return replace(fresh, **keep).moved(TaskState.QUEUED, "retried", now)
+
     def sent(self, message: str, last_answer: str, now: float, *, resend: bool = False) -> Task:
         """A message went into the session: the answer to beat (the newest one before it) and the
         clocks restart."""

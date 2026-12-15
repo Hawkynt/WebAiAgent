@@ -197,6 +197,12 @@ class UiService:
         self.store.load(task_id)
         self.post(lambda: control.cancel(self.store, task_id, self.now()))
 
+    def retry(self, task_id: str) -> None:
+        t = self.store.load(task_id)
+        if t.state is not TaskState.FAILED:
+            raise ValueError(f"{t.id} has not failed ({t.state.value})")
+        self.post(lambda: control.retry(self.store, task_id, self.now()))
+
     def resume(self, task_id: str, browser: str | None = None) -> None:
         self.store.load(task_id)
         self.post(lambda: control.resume(self.store, task_id, self.now(), browser or None))

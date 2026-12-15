@@ -75,7 +75,7 @@ def _page_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ui", action="store_true", help="supervise without the page")
 
 
-COMMANDS = ("run", "issues", "status", "answer", "resume", "cancel", "ui", "doctor")
+COMMANDS = ("run", "issues", "status", "answer", "resume", "cancel", "retry", "ui", "doctor")
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -136,6 +136,9 @@ def parser() -> argparse.ArgumentParser:
 
     cancel = sub.add_parser("cancel", help="give up a task")
     cancel.add_argument("task")
+
+    retry = sub.add_parser("retry", help="queue failed tasks again as a fresh attempt (S3.5a)")
+    retry.add_argument("tasks", nargs="+", metavar="task")
 
     ui = sub.add_parser("ui", help="the local page: repositories, issues, basket, task grid")
     ui.add_argument("--port", type=int, default=8766, help="page port (default 8766)")
@@ -463,6 +466,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_OK
         case "cancel":
             control.cancel(store, args.task, time.time())
+            return EXIT_OK
+        case "retry":
+            try:
+                for task_id in args.tasks:
+                    control.retry(store, task_id, time.time())
+            except ValueError as e:
+                print(e, file=sys.stderr)
+                return EXIT_USAGE
+            print("queued again; a running webaiagent picks them up, else run: webaiagent resume")
             return EXIT_OK
         case "answer":
             try:
