@@ -111,6 +111,24 @@ def test_given_a_lost_tab_mid_answer_then_the_session_is_reopened_and_finishes()
     assert any(e.startswith("open") and "/c/" in e for e in chat.events)
 
 
+def test_a_tab_lost_during_the_review_gets_the_findings_in_the_reopened_chat_S5_6() -> None:
+    # 2026-12-15: two reviews kept retrying their follow-up into a closed tab all night.
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("lint", "fail"),)), good_pr(url)]
+    chat = FakeChat(always_pr)
+    sup, store, clock = make(chat, gh, 3, task())
+    while store.load("t000012").state is not TaskState.REVIEWING:
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    t = store.load("t000012")
+    chat.close_tab(t.tab or 0)
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert "lint" in chat.sessions[t.session_url or ""].sent[1]
+
+
 def test_at_most_parallel_tasks_run_and_the_rest_wait_in_order() -> None:
     chat = FakeChat(lambda text, s: pr_report(int(s.url.rsplit("/", 1)[1])), generating_ticks=3)
     sup, store, _ = make(chat, None, 2, task(12), task(13), task(14))

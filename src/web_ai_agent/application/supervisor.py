@@ -179,7 +179,8 @@ class Supervisor:
         except TabMissing:
             if t.state in (TaskState.OPENING, TaskState.PROMPTING):
                 return replace(t.moved(TaskState.OPENING, "tab lost while opening", now), tab=None)
-            return t
+            # S5.6: the next step reopens the chat at its address (or starts over without one)
+            return replace(t, tab=None, reason="tab lost: reopening the chat")
         except Exception as e:  # S5.2: a failure in one task never stops another
             what = f"GitHub: {e}" if isinstance(e, GitHubError) else f"{type(e).__name__}: {e}"
             if t.recoveries >= self.limits.max_recoveries:
@@ -300,6 +301,11 @@ class Supervisor:
         if t.tab is None:
             return t.moved(TaskState.OPENING, "no chat to continue: starting over", now)
         o = chat.observe(t.tab, self._say(t, "look before writing"))
+        if o.look is Look.TAB_MISSING and t.session_url:  # S5.6
+            t = replace(t, tab=chat.reopen(t.session_url, self._say(t, "reopen the chat")))
+            chat.wait_shown(t.tab or 0, self._say(t, "wait for the chat"))
+            o = chat.observe(t.tab or 0, self._say(t, "look before writing"))
+        assert t.tab is not None
         chat.send(t.tab, text, self._say(t, why))
         return t.sent(text, o.answer_id, now).moved(TaskState.WORKING, why, now)
 
