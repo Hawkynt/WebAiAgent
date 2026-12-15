@@ -470,10 +470,12 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   filter narrows the list by text; below the list, "<shown> of <all> issues". Issues in milestones are
   grouped under them (by due date, then title; issues without one last): a group can be collapsed and
   expanded (remembered), and its checkbox picks or drops all its shown, free issues at once.
-- **U3 Basket.** Issues are checked and added to the **basket**. Clicking an issue's row or box
-  picks or drops it (Ctrl or ⌘ click alike); Shift-click sets every free issue shown between the
-  last clicked one and this one to the last clicked one's state; double-clicking a free issue adds it
-  to the basket at once. A text issue — a text, no title of
+- **U3 Basket.** Issues are checked and added to the **basket**. Picking works as in a file
+  manager: a click on an issue's row picks only that issue; Ctrl- or ⌘-click picks or drops one and
+  keeps the rest; Shift-click picks every free issue shown between the last clicked one and this one
+  in place of the rest, Ctrl+Shift-click adds them to the rest. An issue's box picks or drops it
+  alone (Shift on the box adds the range). Double-clicking a free issue adds it to the basket at
+  once. A text issue — a text, no title of
   its own: its first line stands for it, the whole text shows on hover — can be added for any listed
   repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.

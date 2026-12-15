@@ -491,7 +491,7 @@ function issueRow(i) {
                       saveBasket(); renderIssues();
                     } },
     el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !free(i), checked: picked.has(i.number),
-                               onclick: (e) => { e.stopPropagation(); pickClick(i, e); } })),
+                               onclick: (e) => { e.stopPropagation(); pickClick(i, e, true); } })),
     el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
     el("td", { class: "ell", title: tip }, i.title),
     el("td", {}, i.labels.map(labelChip)),
@@ -515,15 +515,22 @@ function groupRow(name, due, members, shut) {
 let anchor = null;      // the issue number clicked last, where a Shift-click range starts (U3)
 let shownOrder = [];    // the issue numbers as the list shows them, collapsed groups left out
 
-function pickClick(i, e) {
+// U3, as in a file manager: click = only this; Ctrl/⌘ = toggle this; Shift = the range from the
+// anchor instead of the rest; Ctrl+Shift = the range added. The box (keep = true) never drops others.
+function pickClick(i, e, keep = false) {
+  const additive = keep || e.ctrlKey || e.metaKey;
   const from = shownOrder.indexOf(anchor), to = shownOrder.indexOf(i.number);
   if (e.shiftKey && from >= 0 && to >= 0) {
-    const on = picked.has(anchor);
     const byNumber = new Map(issues.map((x) => [x.number, x]));
+    if (!additive) picked.clear();
     for (const n of shownOrder.slice(Math.min(from, to), Math.max(from, to) + 1))
-      if (free(byNumber.get(n))) on ? picked.add(n) : picked.delete(n);
-  } else if (free(i)) {
-    picked.has(i.number) ? picked.delete(i.number) : picked.add(i.number);
+      if (free(byNumber.get(n))) picked.add(n);
+  } else if (additive) {
+    if (free(i)) picked.has(i.number) ? picked.delete(i.number) : picked.add(i.number);
+    anchor = i.number;
+  } else {
+    picked.clear();
+    if (free(i)) picked.add(i.number);
     anchor = i.number;
   }
   renderIssues();
