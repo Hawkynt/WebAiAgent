@@ -651,3 +651,20 @@ def test_a_conversation_is_copied_turn_by_turn_S3_3d() -> None:
         ("activity", [("text", "Worked for 5s", "")]),
         ("answer", [("text", "Here it is.", ""), ("code", "print(1)", "python")]),
     ]
+
+
+def test_a_tab_not_scrolled_to_the_end_is_scrolled_down_before_its_turns_are_read_S6_2() -> None:
+    # 2026-12-15: ChatGPT renders only the turns near the scroll position; the newest was missing.
+    bridge = page(extra={("outline", SELECTORS["scroll_bottom"]): {"value": {"tag": "button"}}})
+    ChatGpt(bridge).observe(9, "s")
+    calls = [(n, a.get("selector")) for n, a in bridge.calls]
+    click = calls.index(("click", SELECTORS["scroll_bottom"]))
+    assert click < calls.index(("outline", SELECTORS["last_turn"]))
+
+
+def test_a_tab_at_the_end_is_not_scrolled_S6_2() -> None:
+    bridge = page(extra={("outline", SELECTORS["scroll_bottom"]): NOT_FOUND})
+    ChatGpt(bridge).observe(9, "s")
+    assert ("click", SELECTORS["scroll_bottom"]) not in [
+        (n, a.get("selector")) for n, a in bridge.calls
+    ]

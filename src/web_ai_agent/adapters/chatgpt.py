@@ -58,6 +58,7 @@ SELECTORS = {
     "mermaid": "[data-chatgpt-mermaid-preview]",
     "mermaid_options": 'button[aria-label="Diagram options"]',
     "signed_out": 'textarea#mobile-composer-prompt, button[data-testid="login-button"]',
+    "scroll_bottom": 'button[aria-label="Scroll to bottom"]',
 }
 
 COMPOSER_MARKS = ("data-composer-markdown=",)
@@ -345,6 +346,7 @@ class ChatGpt:
             if self._outline(tab, "signed_out", say, depth=1) is not None:
                 return Observation(Look.LOGGED_OUT, url=url)
             return Observation(Look.LOADING, url=url, detail="composer not found")
+        self._to_the_end(tab, say)
         turn = self._outline(tab, "last_turn", say, depth=1)
         if turn is None and "/c/" in url:
             # A conversation shows its composer well before its turns (~35 s on 2026-12-13).
@@ -362,6 +364,15 @@ class ChatGpt:
             if can_retry or _ERROR_TEXT.search(tail):
                 return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
         return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+
+    def _to_the_end(self, tab: int, say: str) -> None:
+        """Scroll a tab to its newest turn: ChatGPT renders only the turns near the scroll position,
+        so in a tab left scrolled up the last rendered turn is an older one (§6.2, 2026-12-15)."""
+        if self._outline(tab, "scroll_bottom", say, depth=0) is None:
+            return
+        with contextlib.suppress(ChatError):
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["scroll_bottom"], say=say)
+            self.bridge.cmd("wait", tab=tab, ms=1500, say=say)
 
     def _latest_final(self, tab: int, say: str) -> dict[str, Any] | None:
         """The newest answer's [data-final-response]. Since 2026-12-14 a whole conversation is one

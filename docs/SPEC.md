@@ -71,6 +71,12 @@ owner has that browser's port switched on.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
   `needs-input`, `paused` and `failed` on the side. Every change of state is appended to the task's
   history with a timestamp and a reason.
+- **S3.5a Retry.** **Given** a `failed` task, **when** the owner retries it (*Retry* in the task grid,
+  `webaiagent retry`), **then** it goes back to `queued` as a fresh attempt: a new chat, no tab, and
+  recoveries, nudges, reviews, findings, question and explanation start anew; repository, issue and
+  options stay, and the history keeps the earlier attempt. A pull request the failed attempt left is
+  kept, and the new work prompt asks to continue on it rather than open another (§4.1). Only a
+  `failed` task can be retried.
 - **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
   (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
   the process: `webaiagent resume` picks up every task not `done` or `failed`.
@@ -86,6 +92,8 @@ The work prompt is written in English and contains, in this order:
 2. the repository, the base branch, the issue (number, or the full text of a text issue) and the
    delivery (for `fork`: push to `<fork owner>/<name>`, open the pull request against
    `<owner>/<name>:<base>`);
+   for a retried task with a pull request (S3.5a), that pull request: continue on its branch and
+   update it instead of opening another;
 3. the instruction to use the GitHub connector for everything on GitHub, and to read the
    repository's own agent and contribution guides (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
    `.github/copilot-instructions.md`) first — **they win over the defaults that follow**;
@@ -213,8 +221,9 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   recovery a task has already used doubles that wait (90 s, 3, 6, 12, 24 min), so `maxRecoveries`
   spans about 45 minutes: on 2026-12-14 ChatGPT left five PB-Compiler chats unanswered for ~25 min
   (generating, then dropping the turn); with a fixed wait all five failed within 15 min.
-- **S5.6 Tab lost.** **Given** `tab-missing`, **then** the session URL is opened in a new tab and the
-  task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A
+- **S5.6 Tab lost.** **Given** `tab-missing`, or a command that finds the task's tab gone in any
+  state (reviewing, sending a follow-up, answering, cleaning up), **then** the session URL is opened
+  in a new tab and the task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A
   just-sent chat's temporary address (`/c/local-…`) is not a session URL: reopened, it shows an empty
   chat (chatgpt.com, 2026-12-14); the real address follows within seconds.
 - **S5.7 Provider error.** **Given** `error`, **then** the provider's retry control is used; when there
@@ -295,8 +304,16 @@ found") rather than guessing.
 | answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
 | retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
 
+| scroll to bottom | `button[aria-label="Scroll to bottom"]` |
+
 The answer and the retry control are looked up by their own selectors, never by walking the last
 turn's `outline`: a long turn of tool activity can exhaust the outline's element limit first.
+
+ChatGPT renders only the turns near the scroll position (seen 2026-12-15): when a tab is not
+scrolled to the end, `[data-virtualized-turn]:last-child` is an older turn and the newest answer is
+not on the page at all; the page then shows "Scroll to bottom". Every observation clicks that
+control first when it is there, and reads the turns after it. Without this, three chats that had
+answered `Status: done` were taken for unanswered and nudged until they failed.
 | logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
 
 ¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
@@ -423,6 +440,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
 | `webaiagent resume [task…] [--watch]` (`run`, `issues`, `resume`, `answer` also take `--ui-port P` and `--no-ui`, U0) | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
+| `webaiagent retry <task>…` | put `failed` tasks back in the queue as a fresh attempt (S3.5a) |
 | `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
 
 Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
@@ -479,7 +497,7 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   | runtime | from the start of work (`opening`) to now, or to `done`/`failed`; `h:mm:ss` |
   | change | the pull request linked as `#n`, `draft` or `ready`, and the last review's checks as ✅ ⏳ ❌ counts |
   | chat | 📜 opens the copied conversation (S3.3d) when there is one: prompts, answers and activity each in their own colour, code highlighted, Mermaid drawn, activity dimmed; else 💬 links to the session |
-  | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled) |
+  | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled), *Retry* (failed, S3.5a) |
 
   | State | Emoji | Colour |
   | --- | --- | --- |
