@@ -479,6 +479,9 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   its own: its first line stands for it, the whole text shows on hover — can be added for any listed
   repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.
+- **U4a Work is instant.** A repository's push right, default branch and fork are asked of GitHub
+  once and kept for 10 minutes, not once per basket item: forty issues of one repository become
+  forty queued tasks in about the time of one.
 - **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, parking, fork, ready —
   apply to all its items. With several browsers connected a browser must be chosen: *Work* is
   refused without one, and the page remembers the last choice. The project field is a dropdown that

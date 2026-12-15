@@ -54,3 +54,15 @@ def test_project_and_cleanup_come_from_the_page_and_a_bad_cleanup_is_refused() -
         WorkOptions.from_json({"cleanup": "shred"})
     t = factory().for_issue("octo/widgets", 5, o)
     assert (t.project, t.cleanup) == ("AI Experiments", "delete")
+
+
+def test_many_issues_of_one_repository_ask_github_about_it_once_U4a() -> None:
+    gh = FakeGitHub()
+    asked: list[str] = []
+    gh.can_push = lambda repo: asked.append("push " + repo) or True  # type: ignore[method-assign]
+    gh.default_branch = lambda repo: asked.append("base " + repo) or "main"  # type: ignore[method-assign]
+    f = factory(gh)
+    for n in range(40):
+        f.for_issue("octo/widgets", n + 1, WorkOptions(), title="t")
+    f.for_issue("octo/other", 1, WorkOptions(), title="t")
+    assert asked == ["push octo/widgets", "base octo/widgets", "push octo/other", "base octo/other"]

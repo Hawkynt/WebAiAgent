@@ -54,19 +54,31 @@ class WorkOptions:
 
 
 class TaskFactory:
+    KEEP = 600.0  # U4a: seconds a repository's facts are kept
+
     def __init__(self, github: GitHub, now: Any) -> None:
         self.github = github
         self.now = now
+        self._known: dict[tuple[str, str], tuple[float, Any]] = {}
+
+    def _ask(self, what: str, repo: str, ask: Any) -> Any:
+        """GitHub's answer about a repository, asked once per KEEP seconds (U4a)."""
+        hit = self._known.get((what, repo))
+        if hit and self.now() - hit[0] < self.KEEP:
+            return hit[1]
+        value = ask(repo)
+        self._known[(what, repo)] = (self.now(), value)
+        return value
 
     def _task(self, repo: str, options: WorkOptions, **kw: Any) -> Task:
         delivery, fork = Delivery.DIRECT, None
-        if options.fork or not self.github.can_push(repo):  # S3.2
-            delivery, fork = Delivery.FORK, self.github.ensure_fork(repo)
+        if options.fork or not self._ask("push", repo, self.github.can_push):  # S3.2
+            delivery, fork = Delivery.FORK, self._ask("fork", repo, self.github.ensure_fork)
         return Task(
             id=new_task_id(),
             repo=repo,
             created_at=self.now(),
-            base=options.base or self.github.default_branch(repo),  # S3.3
+            base=options.base or self._ask("base", repo, self.github.default_branch),  # S3.3
             delivery=delivery,
             fork=fork,
             browser=options.browser,
