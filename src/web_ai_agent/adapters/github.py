@@ -36,8 +36,17 @@ def raise_for(what: str, code: int, output: str) -> None:
     raise (GitHubUnreachable if _AWAY.search(output) else GitHubError)(text)
 
 
+GH_TIMEOUT = 120  # S5.8: a hanging gh would stop the whole supervisor
+
+
 def run_gh(args: Sequence[str]) -> str:
-    done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    try:
+        done = subprocess.run(
+            ["gh", *args], capture_output=True, text=True, check=False, timeout=GH_TIMEOUT
+        )
+    except subprocess.TimeoutExpired as e:
+        what = " ".join(args[:3])
+        raise GitHubUnreachable(f"gh {what}: did not answer in {GH_TIMEOUT} s") from e
     if done.returncode != 0:
         raise_for(" ".join(args[:3]), done.returncode, done.stderr.strip() or done.stdout.strip())
     return done.stdout

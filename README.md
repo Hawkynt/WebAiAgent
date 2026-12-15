@@ -105,6 +105,9 @@ uv tool install git+https://github.com/Hawkynt/WebAiAgent
 
 Or from a clone: `./install.sh` makes a `.venv` in the folder, installs WebAiAgent into it and links
 `webaiagent` into `~/.local/bin`; run it again to update, `./install.sh --uninstall` removes the link.
+`./install.sh --service` also runs it as a systemd user service that starts at login and is restarted
+whenever it ends (`WEBAIAGENT_PARALLEL` sets how many tasks run at once, default 5); its log is
+`journalctl --user -u webaiagent -f`.
 
 ## 🚀 Quick start
 

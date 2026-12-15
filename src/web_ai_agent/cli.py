@@ -416,6 +416,10 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             holder["s"] = sup
             try:
                 sup.run(watch=True)
+            except Exception as e:  # S5.2a: the supervisor is started again
+                what = f"{type(e).__name__}: {e}"
+                print(f"the supervisor stopped on {what}; started again in 10 s", flush=True)
+                halt.wait(10)
             finally:
                 holder.pop("s", None)
                 lock.release()

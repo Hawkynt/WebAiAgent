@@ -473,3 +473,26 @@ def test_raising_parallel_starts_queued_tasks_on_the_next_tick_lowering_stops_no
     sup.post(lambda: sup.set_parallel(1))
     sup.tick()
     assert sum(t.state.running for t in store.all()) == 3  # running tasks finish
+
+
+def test_an_error_while_handling_one_task_neither_stops_the_tick_nor_the_others_S5_2a() -> None:
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, None, 3, task(12), task(13))
+    real = sup._step
+    broken = {"t000012"}
+
+    def step(t: Task) -> Task:
+        if t.id in broken:
+            raise OSError("disk hiccup")
+        return real(t)
+
+    sup._step = step  # type: ignore[method-assign]
+    logged: list[str] = []
+    sup.log = logged.append
+    for _ in range(3):
+        sup.tick()
+    assert store.load("t000013").state is not TaskState.QUEUED
+    assert any("t000012" in m and "disk hiccup" in m for m in logged)
+    broken.clear()
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE

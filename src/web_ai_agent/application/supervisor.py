@@ -121,13 +121,17 @@ class Supervisor:
                 self._save(t.moved(TaskState.OPENING, "started", self.clock.now()))
                 running += 1
         for before in self._tasks():
-            t = before
-            if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
-                t = self._step(t)
-            if t.state.settled and (t.tab is not None or t.parked_until is not None):  # S3.3c
-                t = self._settle(t)
-            if t is not before:
-                self._save(t)
+            try:
+                t = before
+                if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):
+                    t = self._step(t)
+                if t.state.settled and (t.tab is not None or t.parked_until is not None):  # S3.3c
+                    t = self._settle(t)
+                if t is not before:
+                    self._save(t)
+            except Exception as e:  # S5.2a: tried again next tick; the others go on
+                what = f"{type(e).__name__}: {e}"
+                self.log(f"[{before.id} {before.label}] error, tried again next tick: {what}")
 
     def set_parallel(self, n: int) -> None:
         """U5a: more starts queued tasks on the next tick; fewer stops none of the running ones."""

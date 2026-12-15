@@ -201,3 +201,22 @@ def test_any_other_gh_failure_is_a_github_error_S5_8() -> None:
     with pytest.raises(GitHubError, match="GraphQL: Could not resolve to a Repository") as e:
         raise_for("api graphql", 1, "GraphQL: Could not resolve to a Repository")
     assert not isinstance(e.value, GitHubUnreachable)
+
+
+def test_a_gh_call_that_hangs_is_stopped_and_counts_as_github_away_S5_8(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from web_ai_agent.adapters import github
+
+    seen: dict[str, object] = {}
+
+    def hang(*args: object, **kw: object) -> object:
+        seen.update(kw)
+        raise subprocess.TimeoutExpired("gh", kw.get("timeout") or 0)
+
+    monkeypatch.setattr(github.subprocess, "run", hang)
+    with pytest.raises(GitHubUnreachable, match="did not answer"):
+        github.run_gh(["pr", "view", "1"])
+    assert seen["timeout"] == 120

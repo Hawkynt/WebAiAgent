@@ -229,11 +229,16 @@ renders old turns lazily, so answers are not counted), the text of that answer a
 - **S5.7 Provider error.** **Given** `error`, **then** the provider's retry control is used; when there
   is none, a nudge is sent. After `maxRecoveries` (5) recoveries without a complete answer in between,
   the task fails.
+- **S5.2a Never stops.** The supervisor keeps going until it is told to stop: an error while
+  handling one task in a tick (stepping, settling, saving) is logged and that task is tried again on
+  the next tick, while the other tasks go on; should the supervisor itself still end with an error,
+  `ui` logs it and starts it again after 10 s. `install.sh --service` installs WebAiAgent as a
+  systemd user service that starts at login and is restarted whenever the process ends.
 - **S5.8 Unreachable.** **Given** `unreachable`, **then** the task waits, retrying with a backoff of
   10 s doubling to 5 min; it is never failed for this alone. GitHub away — `gh` failing on the
   network (a timeout, a TLS handshake timeout, a reset or refused connection, an unresolved host,
   HTTP 502/503/504) — is the same: the task waits with "GitHub not reachable" and no recovery is
-  counted. Any other `gh` failure is a GitHub error, shown as "GitHub: …".
+  counted. A `gh` call that has not returned after 120 s is stopped and counts as GitHub away. Any other `gh` failure is a GitHub error, shown as "GitHub: …".
 - **S5.9 Logged out.** **Given** `logged-out`, **then** every task of that provider and browser is
   `paused` with the reason, until `webaiagent resume`.
 - **S5.9a No browser chosen.** **Given** a task without a browser **and** several browsers connected
