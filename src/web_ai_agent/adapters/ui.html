@@ -436,10 +436,14 @@ const picked = new Set();  // issue numbers checked in the list
 function inBasket(r, n) { return basket.some((b) => b.repo === r && b.number === n); }
 function free(i) { return !i.task && !inBasket(i.repo, i.number); }
 
+// U2: an issue a task finished as done waits for review of its pull request: hidden.
+const finished = (i) => !i.task && i.tried.some((s) => s.state === "done");
+
 function shownIssues() {
   const f = $("filter").value.trim().toLowerCase();
-  if (!f) return issues;
-  return issues.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.map((l) => l.name).join(" ") + " " + (i.milestone || ""))
+  const open = issues.filter((i) => !finished(i));
+  if (!f) return open;
+  return open.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.map((l) => l.name).join(" ") + " " + (i.milestone || ""))
     .toLowerCase().includes(f));
 }
 
@@ -572,6 +576,7 @@ function renderIssues() {
   $("all").checked = !!choosable.length && choosable.every((i) => picked.has(i.number));
   $("issue-count").textContent = repo && issues.length
     ? (shown.length === issues.length ? issues.length + " issues" : shown.length + " of " + issues.length + " issues")
+      + (issues.some(finished) ? " · " + issues.filter(finished).length + " done hidden" : "")
       + (picked.size ? " · " + picked.size + " picked" : "")
     : "";
   updatePickButtons();

@@ -220,3 +220,10 @@ def test_a_gh_call_that_hangs_is_stopped_and_counts_as_github_away_S5_8(
     with pytest.raises(GitHubUnreachable, match="did not answer"):
         github.run_gh(["pr", "view", "1"])
     assert seen["timeout"] == 120
+
+
+def test_all_open_issues_and_pull_requests_are_asked_for_not_a_first_few_U2() -> None:
+    gh = Gh({"issue list": [], "pr list": []})
+    GhCli(gh).issue_summaries("octo/widgets")
+    for call in gh.calls:
+        assert int(call[call.index("--limit") + 1]) >= 10_000, call

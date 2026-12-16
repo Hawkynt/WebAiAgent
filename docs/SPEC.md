@@ -475,11 +475,13 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
 - **U1 Repositories.** The owner adds repositories (`owner/name`) and removes them; the list is kept in
   `<state dir>/repos.json`. Typing suggests the owner's own repositories, and once an `owner/` is
   typed, that owner's (`gh repo list`). Each listed repository shows its number of open issues.
-- **U2 Issues.** Choosing a repository lists its open issues (oldest first): number, title, labels,
+- **U2 Issues.** Choosing a repository lists all its open issues (oldest first; no cap: PNGCrushCS had
+  875 on 2026-12-16), number, title, labels,
   age, and a mark when an open pull request already references the issue, an unsettled task works
   on it, or earlier tasks settled on it (their state emojis, newest first, each with its PR or
   reason on hover; clicking one shows that task in the list below). An issue only settled tasks
-  touched can be picked again. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
+  touched can be picked again. An issue a task finished as `done` is hidden: its pull request is
+  waiting for review; below the list, "<n> done hidden" says how many. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
   filter narrows the list by text; below the list, "<shown> of <all> issues". Issues in milestones are
   grouped under them (by due date, then title; issues without one last): a group can be collapsed and
   expanded (remembered), and its checkbox picks or drops all its shown, free issues at once.

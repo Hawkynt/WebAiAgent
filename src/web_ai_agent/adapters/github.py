@@ -37,6 +37,7 @@ def raise_for(what: str, code: int, output: str) -> None:
 
 
 GH_TIMEOUT = 120  # S5.8: a hanging gh would stop the whole supervisor
+ALL = "10000"  # U2: every open issue (875 in PNGCrushCS took 9 s on 2026-12-16)
 
 
 def run_gh(args: Sequence[str]) -> str:
@@ -162,13 +163,13 @@ class GhCli:
 
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         """Open issues, oldest first, each marked when an open pull request references it."""
-        args = ["issue", "list", "-R", repo, "--state", "open", "--limit", "300"]
+        args = ["issue", "list", "-R", repo, "--state", "open", "--limit", ALL]
         args += ["--json", "number,title,labels,url,createdAt,body,milestone"]
         if label:
             args += ["--label", label]
         issues = self._json(*args)
         pulls = self._json(
-            "pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+            "pr", "list", "-R", repo, "--state", "open", "--limit", ALL,
             "--json", "number,body,closingIssuesReferences",
         )  # fmt: skip
         taken = referenced_issues(pulls)
