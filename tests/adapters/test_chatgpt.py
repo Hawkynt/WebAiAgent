@@ -668,3 +668,12 @@ def test_a_tab_at_the_end_is_not_scrolled_S6_2() -> None:
     assert ("click", SELECTORS["scroll_bottom"]) not in [
         (n, a.get("selector")) for n, a in bridge.calls
     ]
+
+
+def test_a_chat_at_its_maximum_length_is_full_S5_14() -> None:
+    text = (
+        "Status: working - https://github.com/o/r/pull/1 - more to do\nYou said:\nThanks! Go on.\n"
+        "You've reached the maximum length for this conversation, but you can keep talking by "
+        "starting a new chat.\nStart new chat"
+    )
+    assert ChatGpt(page(text=text)).observe(9, "s").look is Look.FULL

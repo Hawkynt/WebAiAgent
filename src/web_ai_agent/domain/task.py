@@ -115,6 +115,7 @@ class Task:
     reloaded_at: float | None = None
     recoveries: int = 0
     nudges: int = 0
+    full_chats: int = 0  # S5.14
     reviews: int = 0
     backoff_until: float | None = None
     parked_until: float | None = None  # S5.13: no tab until then
@@ -154,7 +155,11 @@ class Task:
             history=(*self.history, Event(now, state.value, reason)),
         )
 
-    def retried(self, now: float) -> Task:
+    def continued(self, now: float, why: str) -> Task:
+        """A task whose chat is full as a fresh attempt in a new chat (S5.14)."""
+        return replace(self.retried(now, why), full_chats=self.full_chats + 1)
+
+    def retried(self, now: float, why: str = "retried") -> Task:
         """A failed task as a fresh attempt (S3.5a): a new chat; its identity, options, history and
         pull request stay."""
         fresh = Task(id=self.id, repo=self.repo, created_at=self.created_at)
@@ -181,7 +186,7 @@ class Task:
                 "pr",
             )
         }
-        return replace(fresh, **keep).moved(TaskState.QUEUED, "retried", now)
+        return replace(fresh, **keep).moved(TaskState.QUEUED, why, now)
 
     def sent(self, message: str, last_answer: str, now: float, *, resend: bool = False) -> Task:
         """A message went into the session: the answer to beat (the newest one before it) and the

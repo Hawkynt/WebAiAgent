@@ -314,3 +314,26 @@ def test_an_unanswered_message_waits_longer_after_earlier_recoveries_S5_5() -> N
     assert d.act is Act.WAIT
     _, d = decide(t, idle, T0 + 2 * L.send_grace + 1, L)
     assert d.act is Act.RESEND
+
+
+# S5.14 — full chat
+
+
+def test_a_full_chat_is_continued_in_a_new_one_S5_14() -> None:
+    _, d = decide(working(), obs(Look.FULL), T0, L)
+    assert d.act is Act.CONTINUE
+
+
+def test_after_max_full_chats_the_task_fails_S5_14() -> None:
+    t, d = decide(working(full_chats=L.max_full_chats), obs(Look.FULL), T0, L)
+    assert d.act is Act.FAIL
+    assert "full" in d.reason
+    assert t.explanation == d.reason  # a full chat is not asked why (S3.3e)
+
+
+def test_a_continued_task_is_queued_as_a_fresh_attempt_keeping_its_pr_S5_14() -> None:
+    t = working(pr="https://github.com/octo/widgets/pull/7", nudges=2, cleanup="delete")
+    c = t.continued(T0 + 5, "the chat is full")
+    assert c.state is TaskState.QUEUED and c.reason == "the chat is full"
+    assert c.full_chats == 1 and c.pr == t.pr and c.cleanup == "delete"
+    assert c.nudges == 0 and c.tab is None and c.session_url is None

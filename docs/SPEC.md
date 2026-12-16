@@ -204,6 +204,7 @@ Each tick a working task reads its tab and classifies it as one of:
 | `error` | the provider shows a failed answer (an error notice, or a *Retry* control on the last answer) |
 | `rate-limited` | the provider says a usage limit was reached |
 | `logged-out` | the page offers to log in instead of a composer |
+| `full` | the last turn says the conversation reached its maximum length (S5.14) |
 | `tab-missing` | the bridge answers that the tab does not exist |
 | `unreachable` | the bridge does not answer, or the browser is not connected |
 
@@ -258,6 +259,13 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   on the provider's side while no tab shows it (checked on chatgpt.com 2026-12-14: a 120-line answer
   closed after 6 s was complete when reopened). A follow-up reopens the chat first; so does the
   cleanup of a settled task whose chat is to be archived or deleted.
+- **S5.14 Full chat.** **Given** `full` (chatgpt.com, 2026-12-16: "You've reached the maximum
+  length for this conversation, but you can keep talking by starting a new chat."), **then** the chat
+  is copied and archived, deleted or kept as the task's cleanup says, its tab is closed, and the task
+  is queued again as a fresh attempt (S3.5a) that continues its pull request in a new chat; the copy
+  of every earlier chat is kept ahead of the next one. After `maxFullChats` (3) full chats the task
+  fails, without asking that full chat why (S3.3e). Nudging a full chat is pointless: it answers no
+  message.
 - **S5.12** On a complete answer the report decides: `pr-opened`/`pr-updated` → `reviewing`;
   `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason (and the pull request it names, if any, kept on the task);
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped

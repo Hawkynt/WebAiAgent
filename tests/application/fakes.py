@@ -67,6 +67,8 @@ class Session:
     pending: str | None = None
     sent: list[str] = field(default_factory=list)
     connector: bool = False
+    full: bool = False  # S5.14: answers no message any more
+    full_after: int | None = None  # the chat is full once more messages than this were sent
 
 
 class FakeChat:
@@ -120,6 +122,8 @@ class FakeChat:
             s.url = f"https://chat.example/c/{tab}"
             self.sessions[s.url] = s
         s.sent.append(text)
+        if s.full_after is not None and len(s.sent) > s.full_after:
+            s.full = True
         s.pending = text
         s.generating_ticks = self.generating
 
@@ -129,6 +133,8 @@ class FakeChat:
         if self.signed_out:
             return Observation(Look.LOGGED_OUT)
         s = self.tabs[tab]
+        if s.full:
+            return Observation(Look.FULL, url=s.url)
         if s.pending is not None:
             if s.generating_ticks > 0:
                 s.generating_ticks -= 1

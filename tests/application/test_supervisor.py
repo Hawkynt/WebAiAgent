@@ -496,3 +496,28 @@ def test_an_error_while_handling_one_task_neither_stops_the_tick_nor_the_others_
     broken.clear()
     sup.run()
     assert store.load("t000012").state is TaskState.DONE
+
+
+def test_a_full_chat_is_copied_removed_and_the_pr_continued_in_a_new_chat_S5_14() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+
+    def respond(text: str, s: Session) -> str:
+        if "continue on its branch" in text:
+            return pr_report(7)
+        s.full_after = len(s.sent)  # the next message is too much for this chat
+        return report("status: working", f"pr: {pr}", "summary: more to do")
+
+    chat = FakeChat(respond)
+    sup, store, _ = make(chat, None, 3, task(cleanup="delete"))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert t.pr == pr and t.full_chats == 1
+    assert "the chat is full" in [e.reason for e in t.history]
+    first, _second = [u for u in chat.sessions if "/c/" in u]
+    assert len(chat.sessions[first].sent) == 2  # the nudge that found it full, nothing after
+    tab1 = int(first.rsplit("/", 1)[1])
+    assert chat.events.index(f"copy {tab1}") < chat.events.index(f"delete {tab1}")
+    assert f"close {tab1}" in chat.events
+    prompts = [e for e in COPIES.copies["t000012"] if e.role.value == "prompt"]
+    assert len(prompts) == 2  # the first chat's copy is kept ahead of the second's

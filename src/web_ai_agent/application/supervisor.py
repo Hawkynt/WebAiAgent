@@ -290,7 +290,9 @@ class Supervisor:
             return t
         if t.session_url:
             try:
-                self.transcripts.save(t.id, chat.transcript(tab, self._say(t, "copy the chat")))
+                copy = chat.transcript(tab, self._say(t, "copy the chat"))
+                earlier = (self.transcripts.load(t.id) or []) if t.full_chats else []
+                self.transcripts.save(t.id, [*earlier, *copy])  # S5.14: earlier chats first
             except Exception as e:
                 t = replace(t, notes=(*t.notes, f"chat not copied: {type(e).__name__}: {e}"))
         if t.cleanup in ("archive", "delete"):
@@ -390,6 +392,8 @@ class Supervisor:
                 return t.moved(TaskState.NEEDS_INPUT, d.reason, now)
             case Act.FAIL:
                 return t.moved(TaskState.FAILED, d.reason, now)
+            case Act.CONTINUE:  # S5.14
+                return self._clean_up(t).continued(now, d.reason)
         raise AssertionError(d.act)  # pragma: no cover
 
     def _pr_on_github(self, t: Task) -> str | None:

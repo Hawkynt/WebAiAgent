@@ -25,6 +25,7 @@ class Look(StrEnum):
     LOGGED_OUT = "logged-out"
     TAB_MISSING = "tab-missing"
     UNREACHABLE = "unreachable"
+    FULL = "full"  # S5.14
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Limits:
     explain_max: float = 10 * 60  # S3.3e
     park_after: float = 20  # S5.13
     park_wait: float = 3 * 60
+    max_full_chats: int = 3  # S5.14
 
 
 class Act(StrEnum):
@@ -70,6 +72,7 @@ class Act(StrEnum):
     PAUSE = "pause"
     PAUSE_PROVIDER = "pause-provider"
     REVIEW = "review"
+    CONTINUE = "continue"  # S5.14: in a new chat
     ASK = "ask"
     FAIL = "fail"
 
@@ -111,6 +114,11 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
             if task.session_url:
                 return task, Decision(Act.REOPEN, "tab lost", url=task.session_url)
             return task, Decision(Act.RESTART, "tab lost before the chat had an address")
+        case Look.FULL:  # S5.14
+            if task.full_chats >= limits.max_full_chats:
+                why = f"the chat was full {task.full_chats + 1} times"
+                return replace(task, explanation=why), Decision(Act.FAIL, why)  # it answers no more
+            return task, Decision(Act.CONTINUE, "the chat is full")
         case Look.LOGGED_OUT:  # S5.9
             return task, Decision(Act.PAUSE_PROVIDER, "signed out of the chat site")
         case Look.RATE_LIMITED:  # S5.10

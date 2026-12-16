@@ -69,6 +69,10 @@ _ERROR_TEXT = re.compile(
     re.IGNORECASE,
 )
 _REPLY_MARK = "ChatGPT said:"
+_FULL_TEXT = re.compile(  # S5.14, chatgpt.com 2026-12-16
+    r"reached the maximum length for this conversation",
+    re.IGNORECASE,
+)
 _LIMIT_TEXT = re.compile(
     r"you'?ve (hit|reached) (the|your)[^.\n]*limit|usage (cap|limit)|too many requests"
     r"|limit erreicht",
@@ -355,6 +359,10 @@ class ChatGpt:
         aid = answer_id(final, turn)
         if self._outline(tab, "stop", say, depth=1) is not None:
             return Observation(Look.GENERATING, answer_id=aid, url=url)
+        if turn is not None and _FULL_TEXT.search(
+            self._text(tab, SELECTORS["last_turn"], say)[-400:]
+        ):
+            return Observation(Look.FULL, answer_id=aid, url=url)
         answer = self._reply(tab, say) if aid else ""
         if not aid and turn is not None:
             can_retry = self._outline(tab, "turn_retry", say, depth=1) is not None
