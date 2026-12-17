@@ -159,7 +159,13 @@
 <dialog id="schedule-dialog">
   <form method="dialog" style="display:grid;gap:10px;min-width:320px">
     <h3 style="margin:0">When may queued tasks start?</h3>
-    <div class="row">from <input type="time" id="sch-start" style="width:auto"> to <input type="time" id="sch-end" style="width:auto"></div>
+    <div id="sch-clock" style="position:relative;width:240px;height:240px;justify-self:center">
+      <svg id="sch-dial" viewBox="-110 -110 220 220" width="240" height="240" style="position:absolute;inset:0"></svg>
+      <div id="sch-hours"></div></div>
+    <div class="row" style="justify-content:center">
+      <span id="sch-from-label">from</span> <b id="sch-start-h">00</b>:<select id="sch-start-m" style="width:auto"></select>
+      &nbsp; <span id="sch-to-label">to</span> <b id="sch-end-h">00</b>:<select id="sch-end-m" style="width:auto"></select></div>
+    <div class="muted small" id="sch-hint" style="text-align:center"></div>
     <div class="row" id="sch-days"></div>
     <div class="muted small">From = to: all day. Running tasks always finish; a usage pause that ends outside the window still resumes its task.</div>
     <div class="row"><button value="always" type="submit">Always</button><span class="grow"></span>
@@ -891,10 +897,67 @@ async function act(t, action) {
 }
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// U5b: a 24-hour clock face; a click on an hour sets `from`, the next one `to`.
+const dial = { start: 0, end: 0, next: "start" };
+const SVG = "http://www.w3.org/2000/svg";
+const pad = (n) => String(n).padStart(2, "0");
+const hhmm = (h, m) => pad(h) + ":" + (m || "00");
+function setMinute(id, m) {
+  const sel = $(id), keep = ["00", "15", "30", "45"].includes(m) ? m : null;
+  sel.replaceChildren(...[...new Set(["00", "15", "30", "45", m])].sort().map((x) => el("option", { value: x }, x)));
+  sel.value = keep || m;
+}
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function inWindow(h) {
+  const { start, end } = dial;
+  if (start === end) return true;
+  return start < end ? h >= start && h < end : h >= start || h < end;
+}
+function drawDial() {
+  const g = $("sch-dial"), parts = [], buttons = [];
+  parts.push(svg("circle", { r: 104, fill: "var(--card, #fff)", stroke: "var(--line, #ccc)" }));
+  for (let h = 0; h < 24; h++) {
+    const a0 = (h / 24) * 2 * Math.PI - Math.PI / 2, a1 = ((h + 1) / 24) * 2 * Math.PI - Math.PI / 2;
+    const [r0, r1] = [62, 104];
+    const p = (r, a) => (r * Math.cos(a)).toFixed(2) + " " + (r * Math.sin(a)).toFixed(2);
+    const on = inWindow(h);
+    const seg = svg("path", {
+      d: `M ${p(r0, a0)} L ${p(r1, a0)} A ${r1} ${r1} 0 0 1 ${p(r1, a1)} L ${p(r0, a1)} A ${r0} ${r0} 0 0 0 ${p(r0, a0)} Z`,
+      fill: on ? "var(--s-green, #9be59b)" : "transparent", stroke: "var(--line, #ccc)", "stroke-width": "0.5",
+    });
+    parts.push(seg);
+    const am = (a0 + a1) / 2, chosen = h === dial.start ? "#0a7d26" : h === dial.end ? "#b3261e" : "";
+    buttons.push(el("button", {
+      type: "button", "data-hour": String(h), title: (dial.next === "start" ? "from " : "to ") + pad(h) + ":00",
+      style: `position:absolute;left:${(120 + 87 * Math.cos(am) - 13).toFixed(1)}px;top:${(120 + 87 * Math.sin(am) - 11).toFixed(1)}px;`
+        + `width:26px;height:22px;padding:0;border:0;border-radius:11px;font-size:11px;background:transparent;cursor:pointer;`
+        + (chosen ? `font-weight:700;color:${chosen};outline:2px solid ${chosen};` : ""),
+      onclick: () => { dial[dial.next] = h; dial.next = dial.next === "start" ? "end" : "start"; drawDial(); },
+    }, pad(h)));
+  }
+  const all = dial.start === dial.end;
+  parts.push(svg("text", { y: "-4", "text-anchor": "middle", "font-size": "13", "font-weight": "700" },
+    all ? "all day" : pad(dial.start) + "–" + pad(dial.end)));
+  parts.push(svg("text", { y: "14", "text-anchor": "middle", "font-size": "10", fill: "gray" },
+    "click " + (dial.next === "start" ? "from" : "to")));
+  g.replaceChildren(...parts);
+  $("sch-hours").replaceChildren(...buttons);
+  $("sch-start-h").textContent = pad(dial.start); $("sch-end-h").textContent = pad(dial.end);
+  $("sch-from-label").style.fontWeight = dial.next === "start" ? "700" : "400";
+  $("sch-to-label").style.fontWeight = dial.next === "end" ? "700" : "400";
+  $("sch-hint").textContent = all ? "from = to: all day" : (dial.start > dial.end ? "across midnight, counted to the day it starts" : "");
+}
 $("sch-days").replaceChildren(...DAYS.map((d, i) => el("label", {}, el("input", { type: "checkbox", value: String(i) }), " " + d)));
 $("schedule-edit").addEventListener("click", () => {
   const s = state.schedule || { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
-  $("sch-start").value = s.start; $("sch-end").value = s.end;
+  dial.start = +s.start.slice(0, 2); dial.end = +s.end.slice(0, 2); dial.next = "start";
+  setMinute("sch-start-m", s.start.slice(3)); setMinute("sch-end-m", s.end.slice(3));
+  drawDial();
   for (const box of $("sch-days").querySelectorAll("input")) box.checked = s.days.includes(+box.value);
   $("schedule-dialog").showModal();
 });
@@ -902,7 +965,7 @@ $("schedule-dialog").addEventListener("close", async () => {
   const how = $("schedule-dialog").returnValue;
   if (how !== "save" && how !== "always") return;
   const s = how === "always" ? { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] } : {
-    start: $("sch-start").value || "00:00", end: $("sch-end").value || "00:00",
+    start: hhmm(dial.start, $("sch-start-m").value), end: hhmm(dial.end, $("sch-end-m").value),
     days: [...$("sch-days").querySelectorAll("input:checked")].map((b) => +b.value) };
   try { await api("/api/schedule", s); toast("Schedule saved.", true); refresh(); }
   catch (err) { toast(err.message); }

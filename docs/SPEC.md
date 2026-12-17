@@ -573,8 +573,10 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
   supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
   and queued ones wait until fewer than the new number run. The number holds until the process ends.
-- **U5b Schedule.** The header has a **schedule**: a daily window, from and to (time pickers, local
-  time; *to* before *from* runs across midnight and belongs to the day it starts on), and a checkbox
+- **U5b Schedule.** The header has a **schedule**: a daily window, from and to (local time, picked on
+  a 24-hour clock face: a click on an hour sets *from*, the next one *to*, the window is shaded on
+  the dial; the minutes come from a list of 00, 15, 30 and 45; *to* before *from* runs across
+  midnight and belongs to the day it starts on), and a checkbox
   per weekday. **Given** the time is outside it, **then** no queued task starts ("waiting for the
   schedule" in the header); tasks already running go on until they settle, and a pause that ends
   outside it still resumes its task. From = to means all day; every day checked and all day is
