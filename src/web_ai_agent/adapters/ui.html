@@ -71,6 +71,14 @@
   #grid tbody tr { cursor: pointer; }
   #grid tbody tr.sel { box-shadow: inset 4px 0 0 #1f6feb, inset 0 0 0 2px #1f6feb; }
   #grid tbody tr.sel td { font-weight: 600; }
+  .ctx { position: fixed; z-index: 50; min-width: 200px; padding: 4px; background: var(--card);
+         border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  .ctx button { display: flex; width: 100%; gap: 8px; align-items: center; justify-content: flex-start;
+                padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+  .ctx button:hover:not(:disabled) { background: var(--bg); }
+  .ctx button:disabled { opacity: .4; cursor: default; }
+  .ctx .n { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   @keyframes flash { from { outline: 3px solid var(--accent, #0969da); } to { outline: 3px solid transparent; } }
   tr.flash { animation: flash 2s ease-out; }
   .label { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px;
@@ -852,6 +860,38 @@ async function bulk(action, tasks) {
 }
 $("task-clear").addEventListener("click", () => { selTasks.clear(); renderGrid(); });
 
+// U5c: a context menu for the picked tasks.
+const MENU = [["retry", "🔁", "Retry"], ["resume", "▶️", "Resume"], ["remove", "🗑️", "Remove"], ["cancel", "⏹️", "Cancel"]];
+function closeMenu() { document.querySelector(".ctx")?.remove(); }
+function taskMenu(t, e) {
+  e.preventDefault();
+  if (!selTasks.has(t.id)) { selTasks.clear(); selTasks.add(t.id); taskAnchor = t.id; renderGrid(); }
+  closeMenu();
+  const picked = state.tasks.filter((x) => selTasks.has(x.id));
+  const item = (emoji, label, n, run) => el("button", { type: "button", disabled: !n,
+    onclick: () => { closeMenu(); run(); } }, emoji, el("span", {}, label), picked.length > 1 ? el("span", { class: "n" }, String(n)) : "");
+  const items = MENU.map(([a, emoji, label]) => {
+    const can = picked.filter((x) => x.actions.includes(a));
+    return item(emoji, label, can.length, () => can.length === 1 && picked.length === 1 ? act(can[0], a) : bulk(a, can));
+  });
+  const one = picked.length === 1 ? picked[0] : null;
+  const extra = one ? [el("hr"),
+    item("🔗", "Open pull request", one.pr ? 1 : 0, () => window.open(one.pr, "_blank", "noopener")),
+    item("💬", "Open chat", one.chat && (one.actions.includes("cancel") || one.cleanup === "keep") ? 1 : 0, () => window.open(one.chat, "_blank", "noopener")),
+    item("📜", "Read conversation", one.transcript ? 1 : 0, () => showTalk(one)),
+    item("📋", "Copy id " + one.id, 1, () => navigator.clipboard?.writeText(one.id).then(() => toast("Copied " + one.id, true)))] : [];
+  const menu = el("div", { class: "ctx", role: "menu" },
+    el("div", { class: "muted small", style: "padding:4px 10px" }, picked.length === 1 ? t.repo + " " + t.issue : picked.length + " picked"),
+    ...items, ...extra);
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + "px";
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".ctx")) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+addEventListener("scroll", closeMenu, true);
+
 function renderGrid() {
   const show = $("show").value;
   let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
@@ -869,7 +909,8 @@ function renderGrid() {
                       t.park && "tab closed while it works"].filter(Boolean).join(" · ");
     return el("tr", { style: "background:" + colour, "data-id": t.id, class: selTasks.has(t.id) ? "sel" : "",
       onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
-      onclick: (e) => { if (!e.target.closest("a, button")) pickTask(t.id, e); } },
+      onclick: (e) => { if (!e.target.closest("a, button")) pickTask(t.id, e); },
+      oncontextmenu: (e) => taskMenu(t, e) },
       el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
       el("td", { class: "num" }, t.issue_url ? el("a", { href: t.issue_url, target: "_blank", rel: "noopener" }, t.issue) : t.issue),
