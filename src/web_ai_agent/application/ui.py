@@ -36,7 +36,10 @@ class UiService:
         projects: Callable[[str | None], list[str]] | None = None,
         on_parallel: Callable[[int], None] | None = None,
         settings: SettingsStore | None = None,
+        on_remove: Callable[[str], None] | None = None,
     ) -> None:
+        # S3.5c, run on the supervisor's thread: it also closes the task's tab and chat
+        self.on_remove = on_remove or (lambda task_id: control.remove(self.store, task_id))
         self.settings = settings  # U5b
         self.on_parallel = on_parallel or (lambda _n: None)  # U5a, run on the supervisor's thread
         self.transcripts = transcripts
@@ -78,10 +81,8 @@ class UiService:
         self.settings.save_schedule(Schedule.from_dict(data))
 
     def remove(self, task_id: str) -> None:
-        t = self.store.load(task_id)
-        if not t.removable:
-            raise ValueError(f"{t.id} opened a chat or is not waiting ({t.state.value}): cancel it")
-        self.post(lambda: control.remove(self.store, task_id))
+        self.store.load(task_id)
+        self.post(lambda: self.on_remove(task_id))
 
     def remove_queued(self) -> int:
         """S3.5c: every task that never opened a chat; how many."""
@@ -90,7 +91,7 @@ class UiService:
         def change() -> None:
             for i in ids:
                 with contextlib.suppress(KeyError, ValueError):
-                    control.remove(self.store, i)
+                    self.on_remove(i)
 
         self.post(change)
         return len(ids)

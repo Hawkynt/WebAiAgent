@@ -849,7 +849,8 @@ function renderTaskBar() {
 }
 async function bulk(action, tasks) {
   if ((action === "remove" || action === "cancel") &&
-      !confirm(BULK[action] + " " + tasks.length + " tasks?" + (action === "cancel" ? " Their chats stay open." : " Their issues can be picked again."))) return;
+      !confirm(BULK[action] + " " + tasks.length + " tasks?" + (action === "cancel" ? " Their chats stay open."
+        : " Running ones have their chat " + "closed (archived or deleted as set); their issues can be picked again. Pull requests stay."))) return;
   let done = 0, failed = "";
   for (const t of tasks) {
     try { await api("/api/tasks/" + t.id + "/" + action, {}); done++; selTasks.delete(t.id); }
@@ -979,6 +980,8 @@ async function act(t, action) {
       return;
     }
     if (action === "cancel" && !confirm("Cancel " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat stays open.")) return;
+    if (action === "remove" && t.chat && t.actions.includes("cancel") &&
+        !confirm("Remove " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat is closed now" + (t.cleanup !== "keep" ? " and " + t.cleanup + "d" : "") + "; a pull request stays.")) return;
     await api("/api/tasks/" + t.id + "/" + action, {});
     toast({ cancel: "Cancelling…", retry: "Queued again as a fresh attempt.", remove: "Removed; its issue can be picked again." }[action] || "Resuming…", true);
     setTimeout(refresh, 400);
@@ -1068,7 +1071,7 @@ $("schedule-dialog").addEventListener("close", async () => {
   catch (err) { toast(err.message); }
 });
 $("remove-queued").addEventListener("click", async () => {
-  const n = state.tasks.filter((t) => t.actions.includes("remove")).length;
+  const n = state.tasks.filter((t) => t.removable).length;
   if (!n) { toast("No task waits to start."); return; }
   if (!confirm("Remove " + n + " tasks that have not opened a chat yet? Their issues can be picked again.")) return;
   try { const r = await api("/api/remove-queued", {}); toast(r.removed + " removed.", true); setTimeout(refresh, 300); setTimeout(refresh, 1500); }

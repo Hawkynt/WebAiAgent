@@ -64,16 +64,14 @@ def test_the_change_column_names_the_pr_its_draft_state_and_checks() -> None:
 
 
 def test_actions_follow_the_state() -> None:
-    assert task_row(replace(started(), state=TaskState.NEEDS_INPUT), T0)["actions"] == [
-        "answer",
-        "cancel",
-    ]
-    assert task_row(replace(started(), state=TaskState.PAUSED), T0)["actions"] == [
-        "resume",
-        "cancel",
-    ]
-    assert task_row(replace(started(), state=TaskState.DONE), T0)["actions"] == []
-    assert task_row(replace(started(), state=TaskState.FAILED), T0)["actions"] == ["retry"]
+    def acts(state: TaskState) -> list[str]:
+        return list(task_row(replace(started(), state=state), T0)["actions"])
+
+    assert acts(TaskState.NEEDS_INPUT) == ["answer", "cancel", "remove"]
+    assert acts(TaskState.PAUSED) == ["resume", "cancel", "remove"]
+    assert acts(TaskState.WORKING) == ["cancel", "remove"]  # S3.5c: anything can go
+    assert acts(TaskState.DONE) == ["remove"]
+    assert acts(TaskState.FAILED) == ["retry", "remove"]
 
 
 def test_a_text_issue_has_no_issue_link() -> None:
@@ -96,9 +94,7 @@ def test_a_task_waiting_for_input_shows_its_question_as_status() -> None:
 def test_a_task_that_never_opened_a_chat_can_be_removed_S3_5c() -> None:
     from web_ai_agent.domain.view import actions
 
-    assert actions(BASE) == ["remove"]
+    assert actions(BASE) == ["cancel", "remove"]
     paused = replace(BASE.moved(TaskState.PAUSED, "out of usage", T0), paused_from=TaskState.QUEUED)
-    assert actions(paused) == ["resume", "remove"]
     chatting = replace(paused, paused_from=TaskState.WORKING, session_url="https://c/1")
-    assert actions(chatting) == ["resume", "cancel"]
-    assert BASE.removable and not chatting.removable
+    assert BASE.removable and paused.removable and not chatting.removable  # Remove queued

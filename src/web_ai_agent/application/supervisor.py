@@ -86,6 +86,23 @@ class Supervisor:
         self.inbox.put(change)
         self.woken.set()
 
+    def discard(self, task_id: str) -> None:
+        """S3.5c: delete a task whatever its state; a tab it has open is closed, after its chat is
+        archived or deleted as its cleanup says. Run on the supervisor's own thread (U8)."""
+        try:
+            t = self.store.load(task_id)
+        except KeyError:
+            return
+        if t.tab is not None:
+            chat = self.chat_for(t)
+            if t.cleanup in ("archive", "delete") and t.session_url:
+                with contextlib.suppress(Exception):
+                    chat.remove(t.tab, t.cleanup, self._say(t, f"removed, {t.cleanup} the chat"))
+            with contextlib.suppress(Exception):
+                chat.close(t.tab, self._say(t, "removed, close the tab"))
+        self.store.delete(task_id)
+        self.log(f"[{t.id} {t.label}] removed")
+
     def nap(self) -> None:
         """Wait for the next tick; a handed-over change cuts it short (U8)."""
         wait = getattr(self.clock, "wait", None)

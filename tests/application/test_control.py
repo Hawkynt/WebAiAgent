@@ -85,9 +85,9 @@ def test_a_queued_task_is_removed_S3_5c() -> None:
     assert [t.id for t in store.all()] == []
 
 
-def test_a_task_that_opened_a_chat_is_not_removed_S3_5c() -> None:
+def test_a_working_task_is_removed_too_S3_5c() -> None:
     store = MemoryStore()
     t = Task(id="t1", repo="octo/widgets", created_at=0, issue=1, session_url="https://c/1")
     store.save(t.moved(TaskState.WORKING, "work prompt sent", 1))
-    with pytest.raises(ValueError, match="opened a chat"):
-        control.remove(store, "t1")
+    control.remove(store, "t1")
+    assert list(store.all()) == []

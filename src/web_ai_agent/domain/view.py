@@ -61,11 +61,11 @@ def change(task: Task) -> str:
 
 def actions(task: Task) -> list[str]:
     if task.state is TaskState.FAILED:
-        return ["retry"]  # S3.5a
+        return ["retry", "remove"]  # S3.5a, S3.5c
     if task.state.settled:
-        return []
+        return ["remove"]
     first = {TaskState.NEEDS_INPUT: ["answer"], TaskState.PAUSED: ["resume"]}.get(task.state, [])
-    return [*first, "remove" if task.removable else "cancel"]  # S3.5c
+    return [*first, "cancel", "remove"]  # S3.5c: anything can go
 
 
 def task_row(task: Task, now: float) -> dict[str, Any]:
@@ -117,6 +117,7 @@ def task_row(task: Task, now: float) -> dict[str, Any]:
         "park": task.park,
         "created_at": task.created_at,
         "actions": actions(task),
+        "removable": task.removable,  # S3.5c: counted by Remove queued
         "why": "\n\n".join(p for p in (task.reason, explanation) if p)
         if task.state is TaskState.FAILED
         else "",

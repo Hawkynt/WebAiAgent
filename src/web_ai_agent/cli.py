@@ -245,6 +245,7 @@ def _supervise(
             lambda: {**_info(args.port, "supervising"), "parallel": sup.parallel},
             args.port,
             sup.set_parallel,
+            sup.discard,
         )
     try:
         sup.run(watch=watch)
@@ -322,6 +323,7 @@ def _page(
     info: Callable[[], dict[str, object]],
     bridge_port: int = 8765,
     on_parallel: Callable[[int], None] | None = None,
+    on_remove: Callable[[str], None] | None = None,
 ) -> Any:
     """U0: serve the page beside a supervising command and open it; a taken port most likely
     is a running `ui`, so that page is opened instead."""
@@ -345,6 +347,7 @@ def _page(
         projects=_projects(bridge_port),
         on_parallel=on_parallel,
         settings=Settings(root),
+        on_remove=on_remove,
     )
     try:
         server = make_server(service, port)
@@ -399,6 +402,13 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
         if "s" in holder:
             holder["s"].set_parallel(n)
 
+    def remove(task_id: str) -> None:  # S3.5c: the supervisor also closes the task's chat
+        sup = holder.get("s")
+        if sup is not None:
+            sup.discard(task_id)
+        else:
+            control.remove(store, task_id)
+
     def post(change: Callable[[], None]) -> None:
         sup = holder.get("s")
         if sup is not None:
@@ -448,6 +458,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             projects=_projects(args.bridge_port),
             on_parallel=set_parallel,
             settings=Settings(root),
+            on_remove=remove,
         )
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
     try:

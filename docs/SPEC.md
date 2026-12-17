@@ -79,9 +79,12 @@ owner has that browser's port switched on.
   with the same reason; with comments added since the task started, the nudge first asks the chat
   to read those new comments. The chat always reads the issue and all its comments when it starts
   (§4.1), so a task started later sees what was added in between.
-- **S3.5c Remove.** **Given** a task that never opened a chat — `queued`, or `paused` before it
-  opened one — **when** the owner removes it (*Remove* in the task grid, or *Remove queued* for all
-  of them at once), **then** it is deleted: it leaves the task list and its issue can be picked again.
+- **S3.5c Remove.** **Given** any task, in any state, **when** the owner removes it (*Remove* in the
+  task grid), **then** it is deleted at once, without cancelling or resuming it first: a tab it has
+  open is closed, after its chat is archived or deleted as the task's cleanup says (S3.3c); it leaves
+  the task list and its issue can be picked again. A pull request it opened stays on GitHub. *Remove
+  queued* removes, at once, every task that never opened a chat (`queued`, or `paused` before it
+  opened one).
 - **S3.5a Retry.** **Given** a `failed` task, **when** the owner retries it (*Retry* in the task grid,
   `webaiagent retry`), **then** it goes back to `queued` as a fresh attempt: a new chat, no tab, and
   recoveries, nudges, reviews, findings, question and explanation start anew; repository, issue and

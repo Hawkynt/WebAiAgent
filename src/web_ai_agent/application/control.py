@@ -49,8 +49,6 @@ def retry(store: Store, task_id: str, now: float) -> None:
 
 
 def remove(store: Store, task_id: str) -> None:
-    """S3.5c: a task that never opened a chat is deleted."""
-    t = store.load(task_id)
-    if not t.removable:
-        raise ValueError(f"{t.id} opened a chat or is not waiting ({t.state.value}): cancel it")
+    """S3.5c: the task is deleted, whatever its state (its chat is left to the supervisor)."""
+    store.load(task_id)
     store.delete(task_id)

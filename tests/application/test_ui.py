@@ -268,8 +268,9 @@ def test_queued_tasks_are_removed_one_or_all_at_once_S3_5c() -> None:
     assert ui.remove_queued() == 1
     posted.pop()()
     assert [t.id for t in store.all()] == ["t3"]
-    with pytest.raises(ValueError):
-        ui.remove("t3")
+    ui.remove("t3")  # S3.5c: a working one too
+    posted.pop()()
+    assert list(store.all()) == []
 
 
 def test_the_schedule_is_shown_set_and_checked_U5b() -> None:

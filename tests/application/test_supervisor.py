@@ -675,3 +675,16 @@ def test_a_change_wakes_a_waiting_supervisor_U8() -> None:
     sup.post(lambda: None)
     sup.nap()
     assert clock.woken
+
+
+def test_a_working_task_removed_has_its_chat_deleted_and_its_tab_closed_S3_5c() -> None:
+    chat = FakeChat(always_pr, generating_ticks=50)
+    sup, store, clock = make(chat, None, 3, task(12, cleanup="delete"))
+    for _ in range(4):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    t = store.load("t000012")
+    assert t.state is TaskState.WORKING and t.tab is not None
+    sup.discard("t000012")
+    assert list(store.all()) == []
+    assert f"delete {t.tab}" in chat.events and f"close {t.tab}" in chat.events
