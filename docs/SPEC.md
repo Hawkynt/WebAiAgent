@@ -397,9 +397,24 @@ it opens a `[role="menu"]` with
   The items carry no name attribute and the bridge's click-by-text does not match them.
 
 Choosing moves the slider fully left, then right one step at a time until the status names the wanted
-level; it reads the model items by position (`:nth-of-type(k)`) and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
+level; it reads the model items by position and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
 "model <x> not offered". The menu is closed with `Escape`. The choice also becomes ChatGPT's
 default in that browser, as when it is picked by hand.
+
+Seen on chatgpt.com 2026-12-17: the slider has 5 steps (`High, 3 of 5.`; the status names the level
+first); the model names carry a second word (`GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`,
+`GPT-6 Luna`, besides `Default`); and `[data-model-picker-list]` starts with a section label and two
+`span`s before the items, so an item is found by its position among the list's children
+(`:nth-child(k)` of a `[role="menuitemradio"]` child as `outline` shows them), not by
+`:nth-of-type`. A model named `GPT-6.2` matches the item `GPT-6.2` or `GPT-6.2 <word>`, never
+`GPT-6.2.1`. The menu can take a moment to open, or miss the first click of a fresh page: the
+slider is awaited (5 s) and the picker clicked once more before "model picker did not open" is
+raised. A menu just closed stays in the page while it fades, so every picker selector asks for
+`[role="menu"][data-state="open"]`. The model is chosen first and the thinking in the menu opened
+again: picking a model closes the menu and can change the slider's steps (`Instant`, `Medium`,
+`High`, `Extra High`, 4 steps, with GPT-6.3; GPT-6 has no `Instant`). After picking a model it
+waits 1 s; a menu that closes on its own while the model or the slider is chosen is opened once more. "thinking level <x>
+not offered" lists the levels seen. A new tab whose composer never shows is closed before the error is raised.
 
 ### 6.6 Transcript (ChatGPT)
 

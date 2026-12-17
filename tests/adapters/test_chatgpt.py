@@ -216,69 +216,124 @@ def test_text_that_did_not_arrive_in_the_composer_fails_loudly() -> None:
 
 
 class Picker(Script):
-    """The model picker of chatgpt.com 2026-12-13: a 3-step slider and a model list."""
+    """The model picker of chatgpt.com 2026-12-17: a 5-step slider and a model list that starts
+    with a section label and two spans; the menu may miss the first click."""
 
-    LEVELS = ("Instant", "Medium", "High")
+    LEVELS = ("Instant", "Medium", "High", "Light", "Medium")
+    LIST = SELECTORS["model_items"]
 
-    def __init__(self, level: int = 2, models: tuple[str, ...] = ("GPT-6.2", "GPT-6")) -> None:
+    def __init__(
+        self,
+        level: int = 2,
+        models: tuple[str, ...] = ("Default", "GPT-6.2 Sol", "GPT-6 Luna"),
+        misses: int = 0,
+        closes_after: int | None = None,
+    ) -> None:
         super().__init__({})
         self.level = level
         self.models = models
         self.chosen = models[0]
+        self.misses = misses
+        self.open = False
+        self.closes_after = closes_after  # presses before the menu closes once by itself
+
+    def _items(self) -> dict[str, str]:
+        return {f"{self.LIST} > :nth-child({k + 4})": m for k, m in enumerate(self.models)}
 
     def cmd(self, name: str, **args: Any) -> dict[str, Any]:
         self.calls.append((name, args))
         sel = args.get("selector")
+        if name == "click" and sel == SELECTORS["picker"]:
+            self.open = self.misses == 0
+            self.misses = max(0, self.misses - 1)
+        if name == "wait" and sel == SELECTORS["thinking_slider"] and not self.open:
+            raise ChatError(f"not found: {sel}")
         if name == "press" and sel == SELECTORS["thinking_slider"]:
-            step = {"ArrowLeft": -1, "ArrowRight": 1}.get(args["key"], 0)
-            self.level = max(0, min(2, self.level + step))
-        if name == "text" and sel == SELECTORS["picker_status"]:
-            return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of 3."}
-        items = {SELECTORS["model_item"].format(k=k + 1): m for k, m in enumerate(self.models)}
-        if sel and "menuitemradio" in sel:
-            if sel not in items:
+            if self.closes_after is not None:
+                self.closes_after -= 1
+                if self.closes_after < 0:
+                    self.open, self.closes_after = False, None
+            if not self.open:
                 raise ChatError(f"not found: {sel}")
+            step = {"ArrowLeft": -1, "ArrowRight": 1}.get(args["key"], 0)
+            self.level = max(0, min(4, self.level + step))
+        if name == "text" and sel == SELECTORS["picker_status"]:
+            return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of 5."}
+        if name == "outline" and sel == self.LIST:
+            label = {"tag": "div", "attrs": ["data-menu-section-label=true"]}
+            radio = {"tag": "div", "attrs": ["role=menuitemradio"]}
+            span = {"tag": "span"}
+            return {"value": {"kids": [label, span, span, *[radio] * len(self.models)]}}
+        items = self._items()
+        if sel in items:
             if name == "text":
                 return {"value": items[sel] + "\nLeaving on December 23"}
             if name == "click":
                 self.chosen = items[sel]
+                self.open = False  # picking a model closes the menu
+        if name == "press" and args.get("key") == "Escape":
+            self.open = False
         return {"ok": True}
 
 
 def test_thinking_is_stepped_until_the_status_names_the_level() -> None:
     picker = Picker(level=2)
-    ChatGpt(picker).choose(9, None, "instant", "s")
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, None, "instant", "s")
     assert picker.level == 0
     assert ("press", {"tab": 9, "key": "Escape", "say": "s"}) in picker.calls
 
 
 def test_an_unknown_thinking_level_fails_loudly() -> None:
-    with pytest.raises(ChatError, match="thinking level ultra not offered"):
-        ChatGpt(Picker()).choose(9, None, "ultra", "s")
+    with pytest.raises(ChatError, match=r"thinking level ultra not offered \(instant, medium"):
+        ChatGpt(Picker(), sleep=lambda _s: None).choose(9, None, "ultra", "s")
 
 
-def test_a_model_is_clicked_by_its_exact_name_in_the_list() -> None:
+def test_a_model_is_clicked_by_its_name_in_the_list() -> None:
     picker = Picker()
-    ChatGpt(picker).choose(9, "GPT-6", None, "s")
-    assert picker.chosen == "GPT-6"
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, "GPT-6", None, "s")
+    assert picker.chosen == "GPT-6 Luna"  # not GPT-6.2 Sol
     clicks = [a.get("selector") for n, a in picker.calls if n == "click"]
     assert clicks == [
         SELECTORS["picker"],
         SELECTORS["model_list"],
-        SELECTORS["model_item"].format(k=2),
+        f"{Picker.LIST} > :nth-child(6)",
     ]
+
+
+def test_the_full_model_name_matches_too_S6_4() -> None:
+    picker = Picker()
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, "GPT-6.2 Sol", None, "s")
+    assert picker.chosen == "GPT-6.2 Sol"
+
+
+def test_a_picker_that_missed_the_first_click_is_clicked_again_S6_4() -> None:
+    picker = Picker(misses=1)
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, "GPT-6.2", "high", "s")
+    assert picker.chosen == "GPT-6.2 Sol" and picker.level == 2
+
+
+def test_a_picker_that_never_opens_fails_loudly_S6_4() -> None:
+    with pytest.raises(ChatError, match="model picker did not open"):
+        ChatGpt(Picker(misses=9), sleep=lambda _s: None).choose(9, "GPT-6.2", None, "s")
+
+
+def test_a_new_tab_without_a_composer_is_closed_S6_4() -> None:
+    script = Script({("open", None): {"tab": 5}, ("wait", SELECTORS["composer"]): ChatError})
+    with pytest.raises(ChatError, match="composer not found"):
+        ChatGpt(script).open(None, "s")
+    assert ("close", {"tab": 5, "say": "s"}) in script.calls
 
 
 def test_an_unknown_model_fails_loudly_and_closes_the_menu() -> None:
     picker = Picker()
     with pytest.raises(ChatError, match="model GPT-9 not offered"):
-        ChatGpt(picker).choose(9, "GPT-9", None, "s")
+        ChatGpt(picker, sleep=lambda _s: None).choose(9, "GPT-9", None, "s")
     assert picker.calls[-1][0] == "press"
 
 
 def test_choosing_nothing_touches_nothing() -> None:
     picker = Picker()
-    ChatGpt(picker).choose(9, None, None, "s")
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, None, None, "s")
     assert picker.calls == []
 
 
@@ -677,3 +732,18 @@ def test_a_chat_at_its_maximum_length_is_full_S5_14() -> None:
         "starting a new chat.\nStart new chat"
     )
     assert ChatGpt(page(text=text)).observe(9, "s").look is Look.FULL
+
+
+def test_the_model_is_chosen_first_then_the_thinking_in_the_reopened_menu_S6_4() -> None:
+    picker = Picker(level=0)
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, "GPT-6.2", "high", "s")
+    assert picker.chosen == "GPT-6.2 Sol" and picker.level == 2
+    clicks = [a.get("selector") for n, a in picker.calls if n == "click"]
+    assert clicks.count(SELECTORS["picker"]) == 2
+    assert clicks.index(f"{Picker.LIST} > :nth-child(5)") < len(clicks) - 1
+
+
+def test_a_menu_that_closes_while_stepping_is_opened_again_S6_4() -> None:
+    picker = Picker(level=4, closes_after=1)
+    ChatGpt(picker, sleep=lambda _s: None).choose(9, None, "high", "s")
+    assert picker.level == 2

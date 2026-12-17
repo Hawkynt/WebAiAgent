@@ -37,11 +37,11 @@ SELECTORS = {
     'button[data-testid="regenerate-thread-error-button"], '
     '[data-virtualized-turn]:last-child button[aria-label="Retry"]',
     "picker": 'button[data-composer-navigation-target="reasoning"]',
-    "thinking_slider": '[role="menu"] [data-reasoning-slider]',
-    "picker_status": '[role="menu"] [role="status"]',
-    "model_list": '[role="menu"] [data-model-picker-view-toggle]',
-    "model_item": '[role="menu"] [data-model-picker-list] > '
-    '[role="menuitemradio"]:nth-of-type({k})',
+    "thinking_slider": '[role="menu"][data-state="open"] [data-reasoning-slider]',
+    "picker_status": '[role="menu"][data-state="open"] [role="status"]',
+    "model_list": '[role="menu"][data-state="open"] [data-model-picker-view-toggle]',
+    "model_items": '[role="menu"][data-state="open"] [data-model-picker-list]',
+    "model_item": '[role="menu"][data-state="open"] [data-model-picker-list] > :nth-child({k})',
     "sidebar_expand": 'button[data-initial-home-action="app-shell-sidebar:expand"]',
     "chat_menu": 'header button[data-chat-title-menu="true"]',
     "chat_menu_item": '[role="menu"] > [role="menuitem"]:nth-of-type({k})',
@@ -219,6 +219,8 @@ class ChatGpt:
         try:
             self._wait(tab, "composer", 30000, say)
         except ChatError as e:
+            with contextlib.suppress(ChatError):  # never leave a tab behind (S6.4)
+                self.bridge.cmd("close", tab=tab, say=say)
             raise ChatError(f"composer not found: {e}") from e
         return tab
 
@@ -249,26 +251,57 @@ class ChatGpt:
         """Pick the model and thinking effort in the composer's picker (SPEC §6.4)."""
         if not model and not thinking:
             return
-        self.bridge.cmd("click", tab=tab, selector=SELECTORS["picker"], say=say)
-        try:
-            if thinking:
-                self._step_thinking(tab, thinking, say)
-            if model:
+        # The model first: picking one closes the menu and can change the slider's steps
+        # (`Extra High` only with GPT-6.3, 2026-12-17).
+        if model:
+
+            def pick() -> None:
                 self.bridge.cmd("click", tab=tab, selector=SELECTORS["model_list"], say=say)
                 self._click_model(tab, model, say)
-        finally:
-            self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+
+            self._in_menu(tab, pick, say)
+            self.sleep(1)  # the switch re-renders the picker; a menu opened at once may close
+        if thinking:
+            self._in_menu(tab, lambda: self._step_thinking(tab, thinking, say), say)
+
+    def _in_menu(self, tab: int, act: Callable[[], None], say: str) -> None:
+        """Do `act` in the open picker; a menu that closes on its own meanwhile is opened once
+        more (§6.4, 2026-12-17)."""
+        for attempt in (1, 2):
+            self._open_picker(tab, say)
+            try:
+                act()
+                return
+            except ChatError as e:
+                if attempt == 2 or not str(e).startswith("not found"):
+                    raise
+            finally:
+                self.bridge.cmd("press", tab=tab, key="Escape", say=say)
+
+    def _open_picker(self, tab: int, say: str) -> None:
+        """The menu can take a moment or miss the first click of a fresh page, and a menu just
+        closed stays in the page while it fades: only an open one counts (§6.4, 2026-12-17)."""
+        for _ in range(2):
+            self.bridge.cmd("click", tab=tab, selector=SELECTORS["picker"], say=say)
+            try:
+                self._wait(tab, "thinking_slider", 5000, say)
+                return
+            except ChatError:
+                continue
+        raise ChatError("model picker did not open")
 
     def _click_model(self, tab: int, model: str, say: str) -> None:
         """The items carry no name attribute and are not matched by visible text: read them by
-        position, the first line of each is the model's name."""
-        for k in range(1, 16):
+        their position among the list's children, the first line of each is the model's name;
+        `GPT-6.2` also matches `GPT-6.2 Sol` (§6.4, 2026-12-17)."""
+        listed = self._outline(tab, "model_items", say, depth=1) or {}
+        for k, kid in enumerate(listed.get("kids") or [], 1):
+            if "role=menuitemradio" not in (kid.get("attrs") or []):
+                continue
             item = SELECTORS["model_item"].format(k=k)
-            try:
-                text = str(self.bridge.cmd("text", tab=tab, selector=item, say=say)["value"])
-            except ChatError:
-                break
-            if text.strip().splitlines()[:1] == [model]:
+            text = self._text(tab, item, say).strip()
+            name = text.splitlines()[0] if text else ""
+            if name == model or name.startswith(model + " "):
                 self.bridge.cmd("click", tab=tab, selector=item, say=say)
                 return
         raise ChatError(f"model {model} not offered")
@@ -286,6 +319,7 @@ class ChatGpt:
 
         want = thinking.strip().lower()
         seen = level()
+        offered: list[str] = []
         for _ in range(6):
             press("ArrowLeft")
             now = level()
@@ -293,6 +327,7 @@ class ChatGpt:
                 break
             seen = now
         for _ in range(7):
+            offered.append(seen)
             if seen == want:
                 return
             press("ArrowRight")
@@ -300,7 +335,7 @@ class ChatGpt:
             if now == seen:
                 break
             seen = now
-        raise ChatError(f"thinking level {thinking} not offered")
+        raise ChatError(f"thinking level {thinking} not offered ({', '.join(offered)})")
 
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         if self._outline(tab, "stop", say, depth=1) is not None:
