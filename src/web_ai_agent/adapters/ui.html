@@ -856,7 +856,7 @@ async function bulk(action, tasks) {
     catch (err) { failed = err.message; }
   }
   toast(BULK[action] + ": " + done + " of " + tasks.length + (failed ? " (" + failed + ")" : ""), !failed);
-  setTimeout(refresh, 400);
+  setTimeout(refresh, 300); setTimeout(refresh, 1500);
 }
 $("task-clear").addEventListener("click", () => { selTasks.clear(); renderGrid(); });
 
@@ -1071,7 +1071,7 @@ $("remove-queued").addEventListener("click", async () => {
   const n = state.tasks.filter((t) => t.actions.includes("remove")).length;
   if (!n) { toast("No task waits to start."); return; }
   if (!confirm("Remove " + n + " tasks that have not opened a chat yet? Their issues can be picked again.")) return;
-  try { const r = await api("/api/remove-queued", {}); toast(r.removed + " removed.", true); setTimeout(refresh, 400); }
+  try { const r = await api("/api/remove-queued", {}); toast(r.removed + " removed.", true); setTimeout(refresh, 300); setTimeout(refresh, 1500); }
   catch (err) { toast(err.message); }
 });
 

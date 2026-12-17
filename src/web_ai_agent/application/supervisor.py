@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import queue
 import random
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -77,11 +78,30 @@ class Supervisor:
         self.tick_seconds = tick_seconds
         self.only: set[str] | None = None
         self.inbox: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self.woken = threading.Event()
         self.stopping = False
 
     def post(self, change: Callable[[], None]) -> None:
-        """Run a change on the supervisor's own thread at its next tick (SPEC §9 U8)."""
+        """Run a change on the supervisor's own thread, at once (SPEC §9 U8)."""
         self.inbox.put(change)
+        self.woken.set()
+
+    def nap(self) -> None:
+        """Wait for the next tick; a handed-over change cuts it short (U8)."""
+        wait = getattr(self.clock, "wait", None)
+        if wait is not None:
+            wait(self.tick_seconds, self.woken)
+        else:
+            self.clock.sleep(self.tick_seconds)
+        self.woken.clear()
+
+    def _apply_changes(self) -> None:
+        while not self.inbox.empty():
+            change = self.inbox.get()
+            try:
+                change()
+            except Exception as e:
+                self.log(f"a change from outside failed: {type(e).__name__}: {e}")
 
     def stop(self) -> None:
         self.stopping = True
@@ -110,15 +130,10 @@ class Supervisor:
             tasks = self._tasks()
             if self.stopping or (not watch and not any(self._alive(t) for t in tasks)):
                 return tasks
-            self.clock.sleep(self.tick_seconds)
+            self.nap()
 
     def tick(self) -> None:
-        while not self.inbox.empty():
-            change = self.inbox.get()
-            try:
-                change()
-            except Exception as e:
-                self.log(f"a change from outside failed: {type(e).__name__}: {e}")
+        self._apply_changes()
         tasks = self._tasks()
         running = sum(t.state.running for t in tasks)
         local = datetime.fromtimestamp(self.clock.now())
@@ -127,7 +142,12 @@ class Supervisor:
             if t.state is TaskState.QUEUED and running < self.parallel and may_start:
                 self._save(t.moved(TaskState.OPENING, "started", self.clock.now()))
                 running += 1
-        for before in self._tasks():
+        for listed in self._tasks():
+            self._apply_changes()  # U8: a change handed over meanwhile goes first
+            try:
+                before = self.store.load(listed.id)  # as it is now, not as listed
+            except KeyError:
+                continue  # removed meanwhile
             try:
                 t = before
                 if t.state.running or t.state in (TaskState.NEEDS_INPUT, TaskState.PAUSED):

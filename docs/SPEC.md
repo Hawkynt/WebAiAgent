@@ -601,6 +601,9 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   , `?scene=answer` opens a task's question and `?scene=conversation` a copied conversation.
 - **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
   resume, with a browser for a task paused by S5.9a) is handed to the supervisor's own thread, so it never races the supervisor's writes.
+  A handed-over change takes effect at once: it wakes a supervisor waiting between ticks, and one in
+  the middle of a tick applies it before the next task; every task is read again right before it is
+  stepped, so a task removed or changed meanwhile is never written back as it was.
 
 ## 10. Sources
 

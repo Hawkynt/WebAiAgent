@@ -6,6 +6,7 @@ import argparse
 import json
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -32,6 +33,10 @@ class RealClock:
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
+
+    def wait(self, seconds: float, woken: threading.Event) -> None:
+        """U8: a change handed to the supervisor ends the wait."""
+        woken.wait(seconds)
 
 
 def browsers(port: int) -> list[str]:

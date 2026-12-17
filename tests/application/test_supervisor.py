@@ -637,3 +637,41 @@ def test_outside_the_schedule_no_queued_task_starts_U5b() -> None:
     sup.schedule = lambda: Schedule()
     sup.run()
     assert store.load("t000012").state is TaskState.DONE
+
+
+def test_a_change_handed_over_mid_tick_applies_before_the_next_task_U8() -> None:
+    chat = FakeChat(always_pr, generating_ticks=5)
+    sup, store, clock = make(chat, None, 3, task(12), task(13))
+    sup.tick()  # both are opening now
+    real = chat.observe
+
+    def observe(tab: int, say: str):  # type: ignore[no-untyped-def]
+        if store.load("t000012").state is TaskState.WORKING:
+            sup.post(lambda: cancel(store, "t000013", clock.now()))
+        return real(tab, say)
+
+    chat.observe = observe  # type: ignore[method-assign]
+    for _ in range(3):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    assert store.load("t000013").reason == "cancelled"  # not written back as it was
+
+
+def test_a_change_wakes_a_waiting_supervisor_U8() -> None:
+    import threading
+
+    from web_ai_agent.application.supervisor import Supervisor as S
+
+    class Waiting(Clock):
+        def __init__(self) -> None:
+            super().__init__()
+            self.woken = False
+
+        def wait(self, seconds: float, event: threading.Event) -> None:
+            self.woken = event.wait(0.5)
+
+    clock = Waiting()
+    sup = S(MemoryStore(), lambda _t: FakeChat(always_pr), FakeGitHub(), clock, log=lambda _m: None)
+    sup.post(lambda: None)
+    sup.nap()
+    assert clock.woken
