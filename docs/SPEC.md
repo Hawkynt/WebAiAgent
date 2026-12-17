@@ -579,8 +579,9 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
   and queued ones wait until fewer than the new number run. The number holds until the process ends.
 - **U5b Schedule.** The header has a **schedule**: a daily window, from and to (local time, picked on
-  a 24-hour clock face: a click on an hour sets *from*, the next one *to*, the window is shaded on
-  the dial; the minutes come from a list of 00, 15, 30 and 45; *to* before *from* runs across
+  a 24-hour clock face: an outer ring of the hours 00–23 and an inner ring of the minutes 00–55 in
+  steps of 5; the clicks go from-hour, from-minute, to-hour, to-minute, and the window is a coloured
+  arc on the dial, minutes included; a click on *from* or *to* below the dial picks that one again; *to* before *from* runs across
   midnight and belongs to the day it starts on), and a checkbox
   per weekday. **Given** the time is outside it, **then** no queued task starts ("waiting for the
   schedule" in the header); tasks already running go on until they settle, and a pause that ends
