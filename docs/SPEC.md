@@ -71,6 +71,14 @@ owner has that browser's port switched on.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
   `needs-input`, `paused` and `failed` on the side. Every change of state is appended to the task's
   history with a timestamp and a reason.
+- **S3.5b Still to do.** **Given** a task for a GitHub issue **when** it is about to open a chat,
+  **then** the issue is looked up on GitHub first: closed, the task is `done` with "skipped: the
+  issue is closed on GitHub"; referenced by an open pull request other than the task's own, it is
+  `done` with "skipped: already in <pull request>". No chat is opened for it. **Given** a `working`
+  task whose pause is over (S5.10), the issue is looked up the same way: closed, the task is `done`
+  with the same reason; with comments added since the task started, the nudge first asks the chat
+  to read those new comments. The chat always reads the issue and all its comments when it starts
+  (§4.1), so a task started later sees what was added in between.
 - **S3.5a Retry.** **Given** a `failed` task, **when** the owner retries it (*Retry* in the task grid,
   `webaiagent retry`), **then** it goes back to `queued` as a fresh attempt: a new chat, no tab, and
   recoveries, nudges, reviews, findings, question and explanation start anew; repository, issue and

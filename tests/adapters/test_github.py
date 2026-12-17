@@ -227,3 +227,22 @@ def test_all_open_issues_and_pull_requests_are_asked_for_not_a_first_few_U2() ->
     GhCli(gh).issue_summaries("octo/widgets")
     for call in gh.calls:
         assert int(call[call.index("--limit") + 1]) >= 10_000, call
+
+
+def test_an_issue_now_is_its_state_comment_times_and_the_open_prs_naming_it_S3_5b() -> None:
+    gh = Gh(
+        {
+            "issue view 12": {
+                "state": "OPEN",
+                "comments": [{"createdAt": "2026-12-17T07:52:03Z"}],
+            },
+            "pr list": [
+                {"url": "u1", "body": "Closes #12", "closingIssuesReferences": []},
+                {"url": "u2", "body": "", "closingIssuesReferences": [{"number": 12}]},
+                {"url": "u3", "body": "Closes #13", "closingIssuesReferences": []},
+            ],
+        }
+    )
+    now = GhCli(gh).issue_now("octo/widgets", 12)
+    assert now.open and now.prs == ("u1", "u2")
+    assert now.comments_since("2026-12-17T00:00:00Z") == 1

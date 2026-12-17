@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from .domain.issue import IssueSummary
+from .domain.issue import IssueNow, IssueSummary
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
@@ -91,6 +91,9 @@ class Chat(Protocol):
 class GitHub(Protocol):
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         """Title and body."""
+
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        """Open or closed, comment times, open pull requests that reference it (S3.5b)."""
 
     def default_branch(self, repo: str) -> str: ...
 

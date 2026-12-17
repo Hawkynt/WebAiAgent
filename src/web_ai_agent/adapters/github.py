@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from ..domain.issue import IssueSummary
+from ..domain.issue import IssueNow, IssueSummary
 from ..domain.review import Check, Commit, PullRequestFacts
 from ..ports import GitHubError, GitHubUnreachable
 
@@ -123,6 +123,20 @@ class GhCli:
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         data = self._json("issue", "view", str(number), "-R", repo, "--json", "title,body")
         return str(data["title"]), str(data.get("body") or "")
+
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        """S3.5b: whether the issue is still open, when it was commented on, which open pull
+        requests reference it."""
+        data = self._json("issue", "view", str(number), "-R", repo, "--json", "state,comments")
+        pulls = self._json(
+            "pr", "list", "-R", repo, "--state", "open", "--limit", ALL,
+            "--json", "url,body,closingIssuesReferences",
+        )  # fmt: skip
+        return IssueNow(
+            open=str(data.get("state", "")).upper() == "OPEN",
+            comments_at=tuple(str(c.get("createdAt", "")) for c in data.get("comments") or []),
+            prs=tuple(str(p["url"]) for p in pulls or [] if number in referenced_issues([p])),
+        )
 
     def default_branch(self, repo: str) -> str:
         return str(self._json("api", f"repos/{repo}")["default_branch"])

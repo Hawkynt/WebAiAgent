@@ -16,6 +16,7 @@ from tests.application.fakes import (
 from web_ai_agent.application import control
 from web_ai_agent.application.control import cancel
 from web_ai_agent.application.supervisor import Supervisor
+from web_ai_agent.domain.issue import IssueNow
 from web_ai_agent.domain.prompt import WORDINGS, nudge_message
 from web_ai_agent.domain.review import Check
 from web_ai_agent.domain.supervision import Limits
@@ -554,3 +555,66 @@ def test_a_new_chat_offering_only_instant_pauses_every_task_for_30_minutes_S5_10
     chat.choose_limited = False
     sup.run()
     assert all(t.state is TaskState.DONE for t in store.all())
+
+
+def test_a_closed_issue_is_skipped_without_opening_a_chat_S3_5b() -> None:
+    chat, gh = FakeChat(always_pr), FakeGitHub()
+    gh.now[("octo/widgets", 12)] = IssueNow(open=False)
+    sup, store, _ = make(chat, gh, 3, task(12), task(13))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE and t.reason == "skipped: the issue is closed on GitHub"
+    assert len([e for e in chat.events if e.startswith("open")]) == 1  # only #13 got a chat
+    assert store.load("t000013").pr  # the other went on
+
+
+def test_an_issue_in_someone_elses_pull_request_is_skipped_S3_5b() -> None:
+    other = "https://github.com/octo/widgets/pull/40"
+    chat, gh = FakeChat(always_pr), FakeGitHub()
+    gh.now[("octo/widgets", 12)] = IssueNow(open=True, prs=(other,))
+    sup, store, _ = make(chat, gh, 3, task(12))
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE and t.reason == f"skipped: already in {other}"
+    assert not chat.events
+
+
+def test_its_own_earlier_pull_request_does_not_skip_a_retried_task_S3_5b() -> None:
+    own = "https://github.com/octo/widgets/pull/7"
+    chat, gh = FakeChat(always_pr), FakeGitHub()
+    gh.now[("octo/widgets", 12)] = IssueNow(open=True, prs=(own,))
+    sup, store, _ = make(chat, gh, 3, task(12, pr=own))
+    sup.run()
+    assert store.load("t000012").reason != f"skipped: already in {own}"
+    assert chat.events
+
+
+def test_after_a_pause_new_comments_are_pointed_out_in_the_nudge_S3_5b() -> None:
+    chat, gh = FakeChat(always_pr, generating_ticks=5), FakeGitHub()
+    sup, store, clock = make(chat, gh, 3, task(12))
+    chat.clock = clock
+    for _ in range(3):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    chat.limited_until = clock.now() + 600
+    sup.tick()
+    gh.now[("octo/widgets", 12)] = IssueNow(open=True, comments_at=("2999-01-01T00:00:00Z",))
+    sup.run()
+    t = store.load("t000012")
+    sent = chat.sessions[t.session_url or ""].sent
+    assert "1 new comment" in sent[1], sent
+
+
+def test_after_a_pause_a_closed_issue_ends_the_task_S3_5b() -> None:
+    chat, gh = FakeChat(always_pr, generating_ticks=5), FakeGitHub()
+    sup, store, clock = make(chat, gh, 3, task(12))
+    chat.clock = clock
+    for _ in range(3):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    chat.limited_until = clock.now() + 600
+    sup.tick()
+    gh.now[("octo/widgets", 12)] = IssueNow(open=False)
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE and t.reason == "skipped: the issue is closed on GitHub"

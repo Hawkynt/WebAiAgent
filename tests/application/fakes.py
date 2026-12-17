@@ -6,7 +6,7 @@ import itertools
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from web_ai_agent.domain.issue import IssueSummary
+from web_ai_agent.domain.issue import IssueNow, IssueSummary
 from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
@@ -229,6 +229,10 @@ class FakeGitHub:
         self.listed: dict[str, list[IssueSummary]] = {}
         self.found: str | None = None  # S4.5
         self.away = 0  # S5.8: this many calls fail as if GitHub were unreachable
+        self.now: dict[tuple[str, int], IssueNow] = {}  # S3.5b; open, no news by default
+
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        return self.now.get((repo, number), IssueNow(open=True))
 
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         return self.issues.get((repo, number), (f"Issue {number}", "body"))

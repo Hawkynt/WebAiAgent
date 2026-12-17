@@ -7,6 +7,7 @@ import queue
 import random
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from ..domain.prompt import (
     answer_message,
@@ -234,9 +235,7 @@ class Supervisor:
                 t = replace(t, paused_until=None, paused_from=None)
                 match back:  # S5.10: each goes back to where it was
                     case TaskState.WORKING:
-                        return self._send_follow_up(
-                            t, nudge_message(self.vary()), now, "pause over"
-                        )
+                        return self._after_pause(t, now)
                     case TaskState.QUEUED | TaskState.OPENING | None:
                         return replace(t.moved(TaskState.QUEUED, "pause over", now), recoveries=0)
                     case TaskState.PROMPTING:
@@ -245,7 +244,40 @@ class Supervisor:
                         return t.moved(back, "pause over", now)
         return t
 
+    def _after_pause(self, t: Task, now: float) -> Task:
+        """S3.5b: a closed issue ends the task; new comments are pointed out in the nudge."""
+        nudge = nudge_message(self.vary())
+        if t.issue is not None:
+            news = self.github.issue_now(t.repo, t.issue)
+            if not news.open:
+                return t.moved(TaskState.DONE, "skipped: the issue is closed on GitHub", now)
+            working = [e.at for e in t.history if e.state == TaskState.WORKING.value]
+            started = working[0] if working else t.created_at
+            since = datetime.fromtimestamp(started, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if n := news.comments_since(since):
+                these = (
+                    "1 new comment on GitHub: please read it"
+                    if n == 1
+                    else (f"{n} new comments on GitHub: please read them")
+                )
+                nudge = (
+                    f"Meanwhile the issue got {these} first, it may change what is needed. {nudge}"
+                )
+        return self._send_follow_up(t, nudge, now, "pause over")
+
+    def _skip(self, t: Task) -> str | None:
+        """S3.5b: why the task's issue needs no chat any more, if so; else None."""
+        if t.issue is None:
+            return None
+        news = self.github.issue_now(t.repo, t.issue)
+        if not news.open:
+            return "skipped: the issue is closed on GitHub"
+        others = [u for u in news.prs if u != t.pr]
+        return f"skipped: already in {others[0]}" if others else None
+
     def _open(self, t: Task, now: float) -> Task:
+        if t.tab is None and (why := self._skip(t)):  # S3.5b: checked right before a chat
+            return t.moved(TaskState.DONE, why, now)
         chat = self.chat_for(t)
         if t.tab is not None:
             with contextlib.suppress(Exception):

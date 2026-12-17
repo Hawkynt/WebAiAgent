@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any
 
-from ..domain.issue import IssueSummary
+from ..domain.issue import IssueNow, IssueSummary
 from ..domain.review import PullRequestFacts
 from ..domain.task import Event, Task, TaskState
 from ..domain.transcript import Block, Entry, Kind, Role
@@ -138,6 +138,9 @@ class _Repos:
 
 
 class _GitHub:
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        return IssueNow(open=True)
+
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         return [
             IssueSummary(
