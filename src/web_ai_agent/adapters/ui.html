@@ -66,6 +66,21 @@
   th.sort:hover { color: var(--text); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ell { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { cursor: pointer; margin-right: 2px; }
+  tr.pickable { cursor: pointer; }
+  #grid tbody tr { cursor: pointer; }
+  #grid tbody tr.sel { box-shadow: inset 4px 0 0 #1f6feb, inset 0 0 0 2px #1f6feb; }
+  #grid tbody tr.sel td { font-weight: 600; }
+  .ctx { position: fixed; z-index: 50; min-width: 200px; padding: 4px; background: var(--card);
+         border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  .ctx button { display: flex; width: 100%; gap: 8px; align-items: center; justify-content: flex-start;
+                padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+  .ctx button:hover:not(:disabled) { background: var(--bg); }
+  .ctx button:disabled { opacity: .4; cursor: default; }
+  .ctx .n { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  @keyframes flash { from { outline: 3px solid var(--accent, #0969da); } to { outline: 3px solid transparent; } }
+  tr.flash { animation: flash 2s ease-out; }
   .label { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px;
            background: var(--s-grey); margin-right: 3px; }
   .muted { color: var(--muted); }
@@ -94,8 +109,49 @@
   dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card);
            color: var(--text); width: min(560px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.35); }
+  .combo { position: relative; display: flex; }
+  .combo input { flex: 1; padding-right: 26px; }
+  .combo .open { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0;
+                 background: none; padding: 2px 6px; cursor: pointer; color: var(--muted); }
+  .combo ul { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0;
+              list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+              box-shadow: 0 6px 18px rgba(0,0,0,.25); max-height: 260px; overflow: auto; }
+  .combo li { padding: 4px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .combo li.on, .combo li:hover { background: var(--sel, rgba(80,130,255,.18)); }
+  .combo li.muted { cursor: default; background: none; }
   dialog pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px;
                max-height: 240px; overflow: auto; font: 13px/1.4 inherit; }
+  .repos .count { flex: 0 0 auto; font-size: 11px; color: var(--muted); background: var(--bg);
+                  border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+  .label { border: 1px solid rgba(0,0,0,.08); }
+  #issues tr.ms td { background: var(--bg); font-weight: 600; font-size: 13px; cursor: pointer; }
+  #issues tr.ms .due { font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .small { font-size: 12px; }
+  #issue-count { margin-top: 6px; text-align: right; }
+  dialog.wide { width: min(1000px, 95vw); max-height: 90vh; }
+  .talk { display: grid; gap: 10px; overflow: auto; max-height: 72vh; padding-right: 4px; }
+  .talk .entry { border-radius: 10px; padding: 8px 12px; border: 1px solid var(--line); }
+  .talk .who { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+               color: var(--muted); margin-bottom: 4px; }
+  .talk .prompt { background: var(--s-lightblue); margin-left: 12%; }
+  .talk .answer { background: var(--card); margin-right: 6%; }
+  .talk .activity { background: #23272e; color: #aab2bf; font-size: 12px; margin-right: 30%;
+                    border-color: #23272e; }
+  .talk .activity .who { color: #7d8696; }
+  .talk p { margin: 4px 0; white-space: pre-wrap; }
+  .talk h4 { margin: 10px 0 4px; }
+  .talk blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line);
+                     color: var(--muted); white-space: pre-wrap; }
+  .talk table { margin: 6px 0; font-size: 13px; }
+  .talk td { border: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; }
+  .talk code.inline { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+  .talk pre.code { background: #1e2227; color: #d7dae0; padding: 10px; border-radius: 8px;
+                   overflow: auto; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+                   margin: 6px 0; max-height: none; white-space: pre; }
+  .talk .lang { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .talk .mermaid { background: #fff; border-radius: 8px; padding: 8px; overflow: auto; }
+  .tk-k { color: #c678dd; } .tk-s { color: #98c379; } .tk-c { color: #7f848e; font-style: italic; }
+  .tk-n { color: #d19a66; } .tk-p { color: #e06c75; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -103,14 +159,35 @@
 <header>
   <h1>🤖 WebAiAgent</h1>
   <span class="sub" id="supervisor"></span>
+  <label class="sub" id="parallel-box" hidden title="How many tasks run at once. More starts queued tasks at once; fewer lets the running ones finish.">
+    at once <input type="number" id="parallel" min="1" max="50" style="width:4em"></label>
+  <span class="sub" id="schedule-box" hidden title="When queued tasks may start (local time). To before from runs across midnight and belongs to the day it starts on; from = to is all day. Running tasks always finish.">
+    🕘 <span id="schedule-text"></span>
+    <button type="button" id="schedule-edit" style="width:auto;padding:2px 8px">edit</button></span>
   <div class="chips" id="counts"></div>
 </header>
 <div class="banner" id="banner" hidden></div>
+<dialog id="schedule-dialog">
+  <form method="dialog" style="display:grid;gap:10px;min-width:320px">
+    <h3 style="margin:0">When may queued tasks start?</h3>
+    <div id="sch-clock" style="position:relative;width:240px;height:240px;justify-self:center">
+      <svg id="sch-dial" viewBox="-110 -110 220 220" width="240" height="240" style="position:absolute;inset:0"></svg>
+      <div id="sch-hours"></div></div>
+    <div class="row" style="justify-content:center;gap:16px">
+      <button type="button" id="sch-from" style="width:auto">from <b id="sch-start-t">00:00</b></button>
+      <button type="button" id="sch-to" style="width:auto">to <b id="sch-end-t">00:00</b></button></div>
+    <div class="muted small" id="sch-hint" style="text-align:center"></div>
+    <div class="row" id="sch-days"></div>
+    <div class="muted small">From = to: all day. Running tasks always finish; a usage pause that ends outside the window still resumes its task.</div>
+    <div class="row"><button value="always" type="submit">Always</button><span class="grow"></span>
+      <button value="cancel" type="submit">Cancel</button><button value="save" class="primary" type="submit">Save</button></div>
+  </form>
+</dialog>
 <main>
   <section class="card">
     <h2>Repositories</h2>
     <form class="row" id="repo-form">
-      <input type="text" id="repo-input" placeholder="owner/name" autocomplete="off">
+      <div class="combo" style="flex:1"><input type="text" id="repo-input" placeholder="owner/name" autocomplete="off"></div>
       <button type="submit">Add</button>
     </form>
     <ul class="repos" id="repos"></ul>
@@ -130,11 +207,11 @@
         <tbody></tbody>
       </table>
     </div>
+    <div class="muted small" id="issue-count"></div>
     <details>
       <summary>Text issue — work something that is not filed</summary>
       <div style="display:grid;gap:6px;margin-top:8px">
-        <input type="text" id="text-title" placeholder="Title">
-        <textarea id="text-body" placeholder="What should be done"></textarea>
+        <textarea id="text-body" rows="4" placeholder="What should be done (the first line stands for it)"></textarea>
         <div class="row"><button id="add-text">Add to basket</button>
           <span class="muted" id="text-repo"></span></div>
       </div>
@@ -150,22 +227,34 @@
       <select id="opt-browser"><option value="">bridge default</option></select>
       <label for="opt-model">Model</label>
       <input type="text" id="opt-model" list="models" placeholder="keep ChatGPT's choice">
-      <datalist id="models"><option value="GPT-6.2"><option value="GPT-6"><option value="GPT-5.6"></datalist>
+      <datalist id="models"><option value="GPT-6.3"><option value="GPT-6.2"><option value="GPT-6.1"><option value="GPT-6"></datalist>
       <label for="opt-thinking">Thinking</label>
       <select id="opt-thinking"><option value="">keep ChatGPT's choice</option>
         <option value="instant">Instant</option><option value="medium">Medium</option>
         <option value="high">High</option></select>
+      <label for="opt-project">Project</label>
+      <div class="combo"><input type="text" id="opt-project" autocomplete="off" placeholder="no project" title="A ChatGPT project, by its name in the sidebar; a new name creates it"></div>
+      <label for="opt-cleanup">When done</label>
+      <select id="opt-cleanup" title="What becomes of a finished task's chat, done or failed; its tab is closed either way">
+        <option value="keep">keep the chat</option><option value="archive">archive the chat</option>
+        <option value="delete">delete the chat</option></select>
       <label>Delivery</label>
       <div><label><input type="checkbox" id="opt-fork"> from my fork</label>
         &nbsp;<label title="Mark the pull request ready once its review is clean"><input type="checkbox" id="opt-ready"> mark ready</label></div>
+      <label>Tabs</label>
+      <div><label title="Close a chat's tab while ChatGPT answers and look again every few minutes; ChatGPT keeps answering without it"><input type="checkbox" id="opt-park"> close tabs while it works</label></div>
     </div>
     <button class="primary" id="work" disabled>▶ Work</button>
   </section>
 
   <section class="card wide">
     <h2><span class="grow">Tasks</span>
+      <button type="button" id="remove-queued" style="width:auto" title="Delete every task that has not opened a chat yet (queued, or paused before it began); their issues can be picked again">🗑 Remove queued</button>
       <select id="show" style="width:auto"><option value="all">all</option>
         <option value="active">in flight</option><option value="settled">settled</option></select></h2>
+    <div class="row small" id="task-bar" hidden style="margin-bottom:6px">
+      <b id="task-picked"></b><span id="task-acts" class="row"></span>
+      <button type="button" id="task-clear" style="width:auto">Clear</button></div>
     <div class="scroll" style="max-height:none">
       <table class="grid" id="grid">
         <thead><tr>
@@ -194,6 +283,24 @@
       <button value="cancel" formnovalidate>Close</button>
       <button value="send" class="primary">Send</button>
     </div>
+  </form>
+</dialog>
+<dialog id="browser-dialog">
+  <form method="dialog">
+    <h3 style="margin-top:0">Which browser? <span id="browser-task"></span></h3>
+    <p class="muted">Several browsers are connected to AI Shell. Pick the one signed in to ChatGPT; the task goes on there.</p>
+    <select id="browser-pick"></select>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button value="cancel" formnovalidate>Close</button>
+      <button value="go" class="primary">Resume</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="talk-dialog" class="wide">
+  <form method="dialog">
+    <h3 style="margin-top:0" class="row"><span class="grow" id="talk-title"></span>
+      <button value="close" class="x" title="Close">✕</button></h3>
+    <div class="talk" id="talk"></div>
   </form>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -249,23 +356,92 @@ async function api(path, body) {
 
 // -- repositories ---------------------------------------------------------------------------
 
+let repoCounts = {};
+async function loadRepoCounts() {
+  try { repoCounts = await api("/api/repo-counts"); renderRepos(); } catch (err) { /* counts are a nicety */ }
+}
+
 function renderRepos() {
-  $("repos").replaceChildren(...state.repos.map((name) =>
-    el("li", { class: name === repo ? "on" : "", onclick: () => chooseRepo(name), title: name },
+  $("repos").replaceChildren(...state.repos.map((name) => {
+    const n = repoCounts[name];
+    return el("li", { class: name === repo ? "on" : "", onclick: () => chooseRepo(name), title: name },
       el("span", {}, name),
+      n === undefined || n === null ? "" : el("span", { class: "count", title: n + " open issues" }, String(n)),
       el("button", { class: "x", title: "Remove " + name, onclick: async (e) => {
         e.stopPropagation();
         try { await api("/api/repos/remove", { repo: name }); if (repo === name) chooseRepo(""); await refresh(); }
         catch (err) { toast(err.message); }
-      } }, "×"))));
+      } }, "×"));
+  }));
   if (!state.repos.length) $("repos").append(el("li", { class: "muted" }, "Add a repository above."));
 }
+
+// An input with a dropdown that can be typed into (U1, U4): the list opens on focus, click or ▾,
+// filters while typing; `load` gives the choices (may be async), `extra` a line for free text.
+function combo(input, load, extra) {
+  const box = input.parentElement, list = el("ul", { hidden: true });
+  const open = el("button", { type: "button", class: "open", tabindex: "-1", title: "Show the choices" }, "▾");
+  box.append(open, list);
+  let items = [], on = -1, loading = false;
+  const show = (choices) => {
+    const typed = input.value.trim().toLowerCase();
+    items = choices.filter((c) => !typed || c.toLowerCase().includes(typed));
+    const rows = items.map((c, i) => el("li", { class: i === on ? "on" : "",
+      onmousedown: (e) => { e.preventDefault(); pick(c); } }, c));
+    const more = extra && extra(input.value.trim(), choices);
+    if (more) rows.push(el("li", { class: "muted" }, more));
+    if (loading) rows.push(el("li", { class: "muted" }, "reading…"));
+    if (!rows.length) rows.push(el("li", { class: "muted" }, "nothing to suggest"));
+    list.replaceChildren(...rows);
+    list.hidden = false;
+  };
+  const refresh = async () => {
+    const r = load();
+    if (r instanceof Promise) {
+      loading = true; show([]);
+      let got = [];
+      try { got = await r; } finally { loading = false; }
+      if (!list.hidden) show(got);
+    } else show(r);
+  };
+  const pick = (c) => { input.value = c; list.hidden = true; input.dispatchEvent(new Event("change")); };
+  input.addEventListener("focus", () => { on = -1; refresh(); });
+  input.addEventListener("click", () => { if (list.hidden) { on = -1; refresh(); } });
+  input.addEventListener("input", () => { on = -1; refresh(); });
+  input.addEventListener("blur", () => { list.hidden = true; });
+  input.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      on = Math.max(-1, Math.min(items.length - 1, on + (e.key === "ArrowDown" ? 1 : -1)));
+      [...list.children].forEach((li, i) => li.classList.toggle("on", i === on));
+    } else if (e.key === "Enter" && on >= 0) { e.preventDefault(); pick(items[on]); }
+    else if (e.key === "Escape") list.hidden = true;
+  });
+  open.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (!list.hidden && document.activeElement === input) list.hidden = true; else input.focus(), refresh();
+  });
+}
+
+const repoNames = {};  // owner ("" = mine) → names, for the suggestions (U1)
+async function suggestRepos() {
+  const typed = $("repo-input").value.trim();
+  const owner = typed.includes("/") ? typed.split("/")[0] : "";
+  if (!(owner in repoNames)) {
+    try { repoNames[owner] = await api("/api/repo-names?owner=" + encodeURIComponent(owner)); }
+    catch (err) { repoNames[owner] = []; }
+  }
+  return [...new Set([...(repoNames[""] || []), ...(repoNames[owner] || [])])]
+    .filter((r) => !state.repos.includes(r));
+}
+combo($("repo-input"), suggestRepos);
 
 $("repo-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("repo-input").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
   if (!name) return;
-  try { await api("/api/repos", { repo: name }); $("repo-input").value = ""; await refresh(); chooseRepo(name); }
+  try { await api("/api/repos", { repo: name }); $("repo-input").value = ""; await refresh(); chooseRepo(name); loadRepoCounts(); }
   catch (err) { toast(err.message); }
 });
 
@@ -274,6 +450,7 @@ async function chooseRepo(name, known) {
   sessionStorage.setItem("repo", repo);
   renderRepos();
   issues = [];
+  picked.clear();
   $("issues-title").textContent = repo ? "Issues — " + repo : "Issues";
   $("text-repo").textContent = repo ? "for " + repo : "choose a repository first";
   $("reload-issues").disabled = !repo;
@@ -289,57 +466,178 @@ $("reload-issues").addEventListener("click", () => chooseRepo(repo));
 
 // -- issues ---------------------------------------------------------------------------------
 
+const picked = new Set();  // issue numbers checked in the list
 function inBasket(r, n) { return basket.some((b) => b.repo === r && b.number === n); }
+function free(i) { return !i.task && !inBasket(i.repo, i.number); }
+
+// U2: an issue a task finished as done waits for review of its pull request: hidden.
+const finished = (i) => !i.task && i.tried.some((s) => s.state === "done");
 
 function shownIssues() {
   const f = $("filter").value.trim().toLowerCase();
-  if (!f) return issues;
-  return issues.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.join(" ")).toLowerCase().includes(f));
+  const open = issues.filter((i) => !finished(i));
+  if (!f) return open;
+  return open.filter((i) => ("#" + i.number + " " + i.title + " " + i.labels.map((l) => l.name).join(" ") + " " + (i.milestone || ""))
+    .toLowerCase().includes(f));
+}
+
+function labelChip(l) {
+  const c = /^[0-9a-f]{6}$/i.test(l.color || "") ? l.color : "";
+  if (!c) return el("span", { class: "label" }, l.name);
+  const [r, g, b] = [0, 2, 4].map((k) => parseInt(c.slice(k, k + 2), 16));
+  const dark = (0.299 * r + 0.587 * g + 0.114 * b) < 150;
+  return el("span", { class: "label", style: "background:#" + c + ";color:" + (dark ? "#fff" : "#1f2328") }, l.name);
+}
+
+function collapsedKey() { return "collapsed:" + repo; }
+function collapsed() { return new Set(JSON.parse(localStorage.getItem(collapsedKey()) || "[]")); }
+function toggleCollapsed(name) {
+  const c = collapsed();
+  c.has(name) ? c.delete(name) : c.add(name);
+  localStorage.setItem(collapsedKey(), JSON.stringify([...c]));
+  renderIssues();
+}
+
+function showTask(id) {
+  const row = document.querySelector('#grid tr[data-id="' + id + '"]');
+  if (!row) { toast("Task " + id + " is not in the list.", false); return; }
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+}
+
+function issueRow(i) {
+  const marks = [];
+  if (i.task) marks.push(el("span", { class: "mark", title: "in flight as " + i.task.id + " (" + i.task.state + ") — click to show it",
+                                      onclick: () => showTask(i.task.id) }, i.task.emoji));
+  else if (inBasket(i.repo, i.number)) marks.push(el("span", { title: "in the basket" }, "🧺"));
+  for (const t of (i.tried || []).slice(0, 3))
+    marks.push(el("span", { class: "mark", onclick: () => showTask(t.id),
+      title: "tried as " + t.id + " (" + t.state + ")" + (t.pr ? "\n" + t.pr : "") + (t.reason ? "\n" + t.reason : "") + "\nclick to show it" }, t.emoji));
+  if ((i.tried || []).length > 3) marks.push(el("span", { title: i.tried.length + " tries in all" }, "+" + (i.tried.length - 3)));
+  if (i.has_pr) marks.push(el("span", { title: "an open pull request references this issue" }, "🔗"));
+  const mark = marks;
+  const body = (i.body || "").trim();
+  const tip = i.title + (body ? "\n\n" + (body.length > 3000 ? body.slice(0, 3000) + "…" : body) : "");
+  return el("tr", { class: free(i) ? "pickable" : "",
+                    // no text selection on Shift-click, no table-cell selection on Ctrl-click (Firefox)
+                    onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
+                    onclick: (e) => { if (!e.target.closest("a, .mark")) pickClick(i, e); },
+                    ondblclick: (e) => {
+                      if (e.target.closest("a, .mark, input") || !free(i)) return;
+                      picked.delete(i.number);
+                      basket.push({ repo: i.repo, number: i.number, title: i.title });
+                      saveBasket(); renderIssues();
+                    } },
+    el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !free(i), checked: picked.has(i.number),
+                               onclick: (e) => { e.stopPropagation(); pickClick(i, e, true); } })),
+    el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
+    el("td", { class: "ell", title: tip }, i.title),
+    el("td", {}, i.labels.map(labelChip)),
+    el("td", {}, mark));
+}
+
+function groupRow(name, due, members, shut) {
+  const choosable = members.filter(free);
+  const on = choosable.filter((i) => picked.has(i.number)).length;
+  const box = el("input", { type: "checkbox", disabled: !choosable.length, checked: !!choosable.length && on === choosable.length,
+    title: "Pick or drop all free issues of " + name,
+    onclick: (e) => e.stopPropagation(),
+    onchange: (e) => { for (const i of choosable) e.target.checked ? picked.add(i.number) : picked.delete(i.number); renderIssues(); } });
+  box.indeterminate = on > 0 && on < choosable.length;
+  return el("tr", { class: "ms", onclick: () => toggleCollapsed(name) },
+    el("td", {}, box),
+    el("td", { colSpan: 4 }, (shut ? "▸ " : "▾ ") + name + " ",
+      el("span", { class: "due" }, "(" + members.length + ")" + (due ? " · due " + due.slice(0, 10) : ""))));
+}
+
+let anchor = null;      // the issue number clicked last, where a Shift-click range starts (U3)
+let shownOrder = [];    // the issue numbers as the list shows them, collapsed groups left out
+
+// U3, as in a file manager: click = only this; Ctrl/⌘ = toggle this; Shift = the range from the
+// anchor instead of the rest; Ctrl+Shift = the range added. The box (keep = true) never drops others.
+function pickClick(i, e, keep = false) {
+  const additive = keep || e.ctrlKey || e.metaKey;
+  const from = shownOrder.indexOf(anchor), to = shownOrder.indexOf(i.number);
+  if (e.shiftKey && from >= 0 && to >= 0) {
+    const byNumber = new Map(issues.map((x) => [x.number, x]));
+    if (!additive) picked.clear();
+    for (const n of shownOrder.slice(Math.min(from, to), Math.max(from, to) + 1))
+      if (free(byNumber.get(n))) picked.add(n);
+  } else if (additive) {
+    if (free(i)) picked.has(i.number) ? picked.delete(i.number) : picked.add(i.number);
+    anchor = i.number;
+  } else {
+    picked.clear();
+    if (free(i)) picked.add(i.number);
+    anchor = i.number;
+  }
+  renderIssues();
 }
 
 function renderIssues() {
-  const rows = shownIssues().map((i) => {
-    const busy = i.task || inBasket(i.repo, i.number);
-    const mark = i.task
-      ? el("span", { title: "in flight as " + i.task.id + " (" + i.task.state + ")" }, i.task.emoji)
-      : i.has_pr ? el("span", { title: "an open pull request references this issue" }, "🔗")
-      : inBasket(i.repo, i.number) ? el("span", { title: "in the basket" }, "🧺") : "";
-    return el("tr", {},
-      el("td", {}, el("input", { type: "checkbox", class: "pick", disabled: !!busy, "data-n": i.number,
-                                 onchange: updatePickButtons })),
-      el("td", { class: "num" }, el("a", { href: i.url, target: "_blank", rel: "noopener" }, "#" + i.number)),
-      el("td", { class: "ell", title: i.title }, i.title),
-      el("td", {}, i.labels.map((l) => el("span", { class: "label" }, l))),
-      el("td", {}, mark));
-  });
+  const shown = shownIssues();
+  shownOrder = [];
+  const rows = [];
+  const withMilestone = shown.some((i) => i.milestone);
+  if (!withMilestone) { rows.push(...shown.map(issueRow)); shownOrder.push(...shown.map((i) => i.number)); }
+  else {
+    const groups = new Map();
+    for (const i of shown) {
+      const k = i.milestone || "";
+      if (!groups.has(k)) groups.set(k, { due: i.milestone_due || "", members: [] });
+      groups.get(k).members.push(i);
+    }
+    const order = [...groups.keys()].sort((a, b) => {
+      if (!a !== !b) return a ? -1 : 1;  // no milestone last
+      const da = groups.get(a).due, db = groups.get(b).due;
+      if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+      return a.localeCompare(b);
+    });
+    const shut = collapsed();
+    for (const k of order) {
+      const name = k || "No milestone";
+      rows.push(groupRow(name, groups.get(k).due, groups.get(k).members, shut.has(name)));
+      if (!shut.has(name)) {
+        rows.push(...groups.get(k).members.map(issueRow));
+        shownOrder.push(...groups.get(k).members.map((i) => i.number));
+      }
+    }
+  }
   if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 5, class: "empty" },
     repo ? (issues.length ? "No issue matches the filter." : "No open issues.") : "Choose a repository.")));
   $("issues").tBodies[0].replaceChildren(...rows);
-  $("all").checked = false;
+  const choosable = shown.filter(free);
+  $("all").checked = !!choosable.length && choosable.every((i) => picked.has(i.number));
+  $("issue-count").textContent = repo && issues.length
+    ? (shown.length === issues.length ? issues.length + " issues" : shown.length + " of " + issues.length + " issues")
+      + (issues.some(finished) ? " · " + issues.filter(finished).length + " done hidden" : "")
+      + (picked.size ? " · " + picked.size + " picked" : "")
+    : "";
   updatePickButtons();
 }
 $("filter").addEventListener("input", renderIssues);
 $("all").addEventListener("change", (e) => {
-  for (const c of document.querySelectorAll("#issues .pick:not(:disabled)")) c.checked = e.target.checked;
-  updatePickButtons();
+  for (const i of shownIssues().filter(free)) e.target.checked ? picked.add(i.number) : picked.delete(i.number);
+  renderIssues();
 });
 function updatePickButtons() {
-  $("add-selected").disabled = !document.querySelector("#issues .pick:checked");
+  $("add-selected").disabled = !picked.size;
 }
 $("add-selected").addEventListener("click", () => {
-  for (const c of document.querySelectorAll("#issues .pick:checked")) {
-    const i = issues.find((x) => x.number === Number(c.dataset.n));
+  for (const n of picked) {
+    const i = issues.find((x) => x.number === n);
     if (i && !inBasket(i.repo, i.number)) basket.push({ repo: i.repo, number: i.number, title: i.title });
   }
+  picked.clear();
   saveBasket();
   renderIssues();
 });
 $("add-text").addEventListener("click", () => {
-  const title = $("text-title").value.trim(), text = $("text-body").value.trim();
+  const text = $("text-body").value.trim();
   if (!repo) return toast("Choose a repository first.");
-  if (!title && !text) return toast("A text issue needs a title or a text.");
-  basket.push({ repo, title: title || text.split("\n")[0].slice(0, 80), text });
-  $("text-title").value = $("text-body").value = "";
+  if (!text) return toast("A text issue needs a text.");
+  basket.push({ repo, title: text.split("\n")[0].slice(0, 80), text });
+  $("text-body").value = "";
   saveBasket();
 });
 
@@ -352,7 +650,7 @@ function saveBasket() {
 function renderBasket() {
   $("basket-count").textContent = basket.length ? "(" + basket.length + ")" : "";
   $("basket").replaceChildren(...basket.map((b, k) =>
-    el("li", { title: b.repo + (b.number ? " #" + b.number : " (text issue)") + "\n" + b.title },
+    el("li", { title: b.repo + (b.number ? " #" + b.number + "\n" + b.title : " (text issue)\n" + (b.text || b.title)) },
       el("span", {}, (b.number ? "#" + b.number : "📝") + " " + b.title),
       el("span", { class: "muted", style: "flex:0 0 auto" }, b.repo.split("/")[1]),
       el("button", { class: "x", title: "Take out", onclick: () => { basket.splice(k, 1); saveBasket(); renderIssues(); } }, "×"))));
@@ -365,7 +663,17 @@ $("work").addEventListener("click", async () => {
   const options = {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
+    project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
   };
+  if (!options.browser && (state.browsers || []).length > 1) {
+    toast("Choose a browser first: " + state.browsers.join(" and ") + " are connected.");
+    $("opt-browser").focus();
+    return;
+  }
+  if (options.project) {
+    const seen = JSON.parse(localStorage.getItem("projects") || "[]").filter((p) => p !== options.project);
+    localStorage.setItem("projects", JSON.stringify([options.project, ...seen].slice(0, 12)));
+  }
   localStorage.setItem("options", JSON.stringify(options));
   $("work").disabled = true;
   try {
@@ -379,13 +687,121 @@ $("work").addEventListener("click", async () => {
   } catch (err) { toast(err.message); }
   renderBasket();
 });
+const chatProjects = {};  // browser → its ChatGPT sidebar's projects, or a promise of them (U4)
+function knownProjects() {
+  const seen = JSON.parse(localStorage.getItem("projects") || "[]");
+  const live = chatProjects[$("opt-browser").value];
+  return [...new Set([...(Array.isArray(live) ? live : []), ...seen])];
+}
+async function projectChoices() {
+  const browser = $("opt-browser").value;
+  if (!browser && (state.browsers || []).length > 1) return knownProjects();
+  if (!(browser in chatProjects)) {
+    chatProjects[browser] = api("/api/projects?browser=" + encodeURIComponent(browser))
+      .then((names) => (chatProjects[browser] = names))
+      .catch(() => (chatProjects[browser] = []));
+  }
+  await chatProjects[browser];
+  return knownProjects();
+}
+combo($("opt-project"), projectChoices, (typed, choices) => {
+  if (!$("opt-browser").value && (state.browsers || []).length > 1) return "choose a browser to see its projects";
+  if (typed && !choices.some((c) => c.toLowerCase() === typed.toLowerCase())) return "＋ “" + typed + "” is created as a new project";
+  return "";
+});
 (function restoreOptions() {
   const o = JSON.parse(localStorage.getItem("options") || "{}");
   $("opt-model").value = o.model || "";
   $("opt-thinking").value = o.thinking || "";
   $("opt-fork").checked = !!o.fork;
   $("opt-ready").checked = !!o.ready;
+  $("opt-project").value = o.project || "";
+  $("opt-cleanup").value = o.cleanup || "keep";
+  $("opt-park").checked = !!o.park;
 })();
+$("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));
+
+// -- copied conversations (S3.3d) ----------------------------------------------------------
+
+const KEYWORDS = new Set(("abstract as async await break case catch class const continue def default del do elif else enum " +
+  "except export extends false final finally fn for foreach from func function get global if impl import in interface is " +
+  "lambda let match mod module mut namespace new nil none not null object of or and override package pass private " +
+  "protected pub public raise readonly ref return self set static struct super switch this throw throws trait true try " +
+  "type typeof using val var virtual void volatile where while with yield True False None").split(" "));
+
+function highlight(code) {
+  // One pass of comments, strings, numbers and words; enough to read, no library needed.
+  const out = [];
+  const re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|--[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d[\d_.]*(?:e[+-]?\d+)?[a-z]*|0x[0-9a-f]+)\b|([A-Za-z_][\w]*)/gi;
+  let last = 0, m;
+  while ((m = re.exec(code))) {
+    out.push(document.createTextNode(code.slice(last, m.index)));
+    const [text, comment, string, number, word] = m;
+    const cls = comment ? "tk-c" : string ? "tk-s" : number ? "tk-n" : KEYWORDS.has(word) ? "tk-k" : "";
+    out.push(cls ? el("span", { class: cls }, text) : document.createTextNode(text));
+    last = m.index + text.length;
+  }
+  out.push(document.createTextNode(code.slice(last)));
+  return out;
+}
+
+let mermaidReady = null;
+function loadMermaid() {
+  if (!mermaidReady) mermaidReady = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js";
+    s.onload = () => { window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict" }); resolve(window.mermaid); };
+    s.onerror = () => { mermaidReady = null; reject(new Error("mermaid could not be loaded")); };
+    document.head.append(s);
+  });
+  return mermaidReady;
+}
+
+let diagrams = 0;
+function codeBlock(b) {
+  const pre = el("pre", { class: "code" }, ...highlight(b.text));
+  const parts = [el("div", { class: "lang" }, b.lang || "code"), pre];
+  if ((b.lang || "").toLowerCase() === "mermaid") {
+    const box = el("div", { class: "mermaid" }, "drawing…");
+    pre.hidden = true;
+    loadMermaid()
+      .then((m) => m.render("diagram-" + (++diagrams), b.text))
+      .then(({ svg }) => { box.innerHTML = svg; })
+      .catch(() => { box.remove(); pre.hidden = false; });
+    parts.push(box);
+  }
+  return parts;
+}
+
+function inline(text) {
+  // `code` spans; the rest stays text.
+  return text.split(/(`[^`\n]+`)/).map((p) => p.startsWith("`") && p.endsWith("`") && p.length > 2
+    ? el("code", { class: "inline" }, p.slice(1, -1)) : document.createTextNode(p));
+}
+
+function block(b) {
+  switch (b.kind) {
+    case "code": return codeBlock(b);
+    case "heading": return [el("h4", {}, b.text)];
+    case "quote": return [el("blockquote", {}, b.text)];
+    case "list": return [el("p", {}, b.text.split("\n").filter((l) => l.trim()).map((l) => "• " + l.trim()).join("\n"))];
+    case "table": return [el("table", {}, ...b.text.split("\n").filter((r) => r.trim()).map((r) =>
+      el("tr", {}, ...r.split("\t").map((c) => el("td", {}, c.trim())))))];
+    default: return [el("p", {}, ...inline(b.text))];
+  }
+}
+
+async function showTalk(t) {
+  try {
+    const data = await api("/api/tasks/" + t.id + "/transcript");
+    $("talk-title").textContent = "Conversation — " + data.label + (data.title ? " · " + data.title : "");
+    const who = { prompt: "you (WebAiAgent)", answer: "ChatGPT", activity: "activity" };
+    $("talk").replaceChildren(...data.entries.map((e) =>
+      el("div", { class: "entry " + e.role }, el("div", { class: "who" }, who[e.role] || e.role),
+        ...e.blocks.flatMap(block))));
+    $("talk-dialog").showModal();
+  } catch (err) { toast(err.message); }
+}
 
 // -- tasks grid -----------------------------------------------------------------------------
 
@@ -406,9 +822,80 @@ function sortValue(t, key) {
   return (t[key] ?? "").toString().toLowerCase();
 }
 
+// U5c: tasks are picked as issues are (U3).
+const selTasks = new Set();
+let taskAnchor = null, shownTasks = [];
+function pickTask(id, e) {
+  const additive = e.ctrlKey || e.metaKey;
+  const from = shownTasks.indexOf(taskAnchor), to = shownTasks.indexOf(id);
+  if (e.shiftKey && from >= 0 && to >= 0) {
+    if (!additive) selTasks.clear();
+    for (const x of shownTasks.slice(Math.min(from, to), Math.max(from, to) + 1)) selTasks.add(x);
+  } else if (additive) { selTasks.has(id) ? selTasks.delete(id) : selTasks.add(id); taskAnchor = id; }
+  else { const only = selTasks.size === 1 && selTasks.has(id); selTasks.clear(); if (!only) selTasks.add(id); taskAnchor = id; }
+  renderGrid();
+}
+const BULK = { retry: "Retry", remove: "Remove", resume: "Resume", cancel: "Cancel" };
+function renderTaskBar() {
+  for (const id of [...selTasks]) if (!state.tasks.some((t) => t.id === id)) selTasks.delete(id);
+  $("task-bar").hidden = selTasks.size === 0;
+  $("task-picked").textContent = selTasks.size + " picked";
+  const picked = state.tasks.filter((t) => selTasks.has(t.id));
+  $("task-acts").replaceChildren(...Object.entries(BULK).map(([a, label]) => {
+    const n = picked.filter((t) => t.actions.includes(a)).length;
+    return n ? el("button", { type: "button", style: "width:auto", class: a === "cancel" ? "danger" : "",
+      onclick: () => bulk(a, picked.filter((t) => t.actions.includes(a))) }, label + " " + n) : "";
+  }));
+}
+async function bulk(action, tasks) {
+  if ((action === "remove" || action === "cancel") &&
+      !confirm(BULK[action] + " " + tasks.length + " tasks?" + (action === "cancel" ? " Their chats stay open."
+        : " Running ones have their chat " + "closed (archived or deleted as set); their issues can be picked again. Pull requests stay."))) return;
+  let done = 0, failed = "";
+  for (const t of tasks) {
+    try { await api("/api/tasks/" + t.id + "/" + action, {}); done++; selTasks.delete(t.id); }
+    catch (err) { failed = err.message; }
+  }
+  toast(BULK[action] + ": " + done + " of " + tasks.length + (failed ? " (" + failed + ")" : ""), !failed);
+  setTimeout(refresh, 300); setTimeout(refresh, 1500);
+}
+$("task-clear").addEventListener("click", () => { selTasks.clear(); renderGrid(); });
+
+// U5c: a context menu for the picked tasks.
+const MENU = [["retry", "🔁", "Retry"], ["resume", "▶️", "Resume"], ["remove", "🗑️", "Remove"], ["cancel", "⏹️", "Cancel"]];
+function closeMenu() { document.querySelector(".ctx")?.remove(); }
+function taskMenu(t, e) {
+  e.preventDefault();
+  if (!selTasks.has(t.id)) { selTasks.clear(); selTasks.add(t.id); taskAnchor = t.id; renderGrid(); }
+  closeMenu();
+  const picked = state.tasks.filter((x) => selTasks.has(x.id));
+  const item = (emoji, label, n, run) => el("button", { type: "button", disabled: !n,
+    onclick: () => { closeMenu(); run(); } }, emoji, el("span", {}, label), picked.length > 1 ? el("span", { class: "n" }, String(n)) : "");
+  const items = MENU.map(([a, emoji, label]) => {
+    const can = picked.filter((x) => x.actions.includes(a));
+    return item(emoji, label, can.length, () => can.length === 1 && picked.length === 1 ? act(can[0], a) : bulk(a, can));
+  });
+  const one = picked.length === 1 ? picked[0] : null;
+  const extra = one ? [el("hr"),
+    item("🔗", "Open pull request", one.pr ? 1 : 0, () => window.open(one.pr, "_blank", "noopener")),
+    item("💬", "Open chat", one.chat && (one.actions.includes("cancel") || one.cleanup === "keep") ? 1 : 0, () => window.open(one.chat, "_blank", "noopener")),
+    item("📜", "Read conversation", one.transcript ? 1 : 0, () => showTalk(one)),
+    item("📋", "Copy id " + one.id, 1, () => navigator.clipboard?.writeText(one.id).then(() => toast("Copied " + one.id, true)))] : [];
+  const menu = el("div", { class: "ctx", role: "menu" },
+    el("div", { class: "muted small", style: "padding:4px 10px" }, picked.length === 1 ? t.repo + " " + t.issue : picked.length + " picked"),
+    ...items, ...extra);
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + "px";
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".ctx")) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+addEventListener("scroll", closeMenu, true);
+
 function renderGrid() {
   const show = $("show").value;
-  let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.length);
+  let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
   if (sortKey !== "created_at")
     tasks = [...tasks].sort((a, b) => {
       const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
@@ -418,9 +905,14 @@ function renderGrid() {
     th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.key === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : "");
   $("grid").tBodies[0].replaceChildren(...tasks.map((t) => {
     const colour = "var(--s-" + t.colour + ")";
-    const settings = [t.model, t.thinking].filter(Boolean).join(" · ");
-    return el("tr", { style: "background:" + colour, "data-id": t.id },
-      el("td", { class: "state", title: t.state + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
+    const settings = [t.project && "project " + t.project, t.model, t.thinking,
+                      t.cleanup !== "keep" && t.cleanup + " when done",
+                      t.park && "tab closed while it works"].filter(Boolean).join(" · ");
+    return el("tr", { style: "background:" + colour, "data-id": t.id, class: selTasks.has(t.id) ? "sel" : "",
+      onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
+      onclick: (e) => { if (!e.target.closest("a, button")) pickTask(t.id, e); },
+      oncontextmenu: (e) => taskMenu(t, e) },
+      el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
       el("td", { class: "num" }, t.issue_url ? el("a", { href: t.issue_url, target: "_blank", rel: "noopener" }, t.issue) : t.issue),
       el("td", { class: "ell", title: t.title_full }, t.title),
@@ -429,11 +921,17 @@ function renderGrid() {
       el("td", { title: t.status_full && t.pr ? t.pr : "" },
         t.pr ? el("a", { href: t.pr, target: "_blank", rel: "noopener" }, "#" + t.pr_number) : "",
         t.change ? " " + t.change : ""),
-      el("td", {}, t.chat ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
+      el("td", { style: "white-space:nowrap" },
+        t.transcript ? el("button", { class: "x", title: "Read the copied conversation", onclick: () => showTalk(t) }, "📜") : "",
+        // A settled chat that was archived or deleted leads nowhere: only a kept or live one is linked.
+        t.chat && (t.actions.includes("cancel") || t.cleanup === "keep")
+          ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
       el("td", { class: "acts" }, t.actions.map((a) => el("button", {
         class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
-        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel" }[a]))));
+        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry", remove: "Remove" }[a]))));
   }));
+  shownTasks = tasks.map((t) => t.id);
+  renderTaskBar();
   $("no-tasks").hidden = state.tasks.length > 0;
 }
 for (const th of document.querySelectorAll("#grid th.sort"))
@@ -442,6 +940,15 @@ for (const th of document.querySelectorAll("#grid th.sort"))
     renderGrid();
   });
 $("show").addEventListener("change", renderGrid);
+$("parallel").addEventListener("change", async () => {
+  const n = parseInt($("parallel").value, 10);
+  try {
+    await api("/api/parallel", { parallel: n });
+    toast(n + " at once" + (n > state.parallel ? ": queued tasks start now." : n < state.parallel ? ": running tasks finish first." : "."), true);
+    state.parallel = n;
+  } catch (err) { toast(err.message); $("parallel").value = state.parallel; }
+  setTimeout(refresh, 400);
+});
 
 async function act(t, action) {
   try {
@@ -458,12 +965,118 @@ async function act(t, action) {
       };
       return;
     }
+    if (action === "resume" && /^choose a browser/.test(t.status_full || t.status || "")) {
+      $("browser-task").textContent = t.id + " — " + t.repo + " " + t.issue;
+      const names = state.browsers || [];
+      $("browser-pick").replaceChildren(...names.map((b) => el("option", { value: b }, b)));
+      if (names.includes($("opt-browser").value)) $("browser-pick").value = $("opt-browser").value;
+      $("browser-dialog").showModal();
+      $("browser-dialog").onclose = async () => {
+        if ($("browser-dialog").returnValue !== "go") return;
+        try { await api("/api/tasks/" + t.id + "/resume", { browser: $("browser-pick").value }); toast("Resuming in " + $("browser-pick").value + "…", true); }
+        catch (err) { toast(err.message); }
+        setTimeout(refresh, 400);
+      };
+      return;
+    }
     if (action === "cancel" && !confirm("Cancel " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat stays open.")) return;
+    if (action === "remove" && t.chat && t.actions.includes("cancel") &&
+        !confirm("Remove " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat is closed now" + (t.cleanup !== "keep" ? " and " + t.cleanup + "d" : "") + "; a pull request stays.")) return;
     await api("/api/tasks/" + t.id + "/" + action, {});
-    toast(action === "cancel" ? "Cancelling…" : "Resuming…", true);
+    toast({ cancel: "Cancelling…", retry: "Queued again as a fresh attempt.", remove: "Removed; its issue can be picked again." }[action] || "Resuming…", true);
     setTimeout(refresh, 400);
   } catch (err) { toast(err.message); }
 }
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// U5b: a 24-hour clock face: outer ring hours, inner ring minutes; clicks go from-hour, from-minute,
+// to-hour, to-minute; the window is a coloured arc.
+const dial = { start: 0, end: 0, step: 0 };  // minutes of the day; step 0..3
+const STEPS = ["from: the hour", "from: the minute", "to: the hour", "to: the minute"];
+const SVG = "http://www.w3.org/2000/svg";
+const pad = (n) => String(n).padStart(2, "0");
+const toText = (m) => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
+const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function pick(value) {
+  const key = dial.step < 2 ? "start" : "end";
+  dial[key] = dial.step % 2 === 0 ? value * 60 + (dial[key] % 60) : Math.floor(dial[key] / 60) * 60 + value;
+  dial.step = (dial.step + 1) % 4;
+  drawDial();
+}
+function drawDial() {
+  const ang = (m) => (m / 1440) * 2 * Math.PI - Math.PI / 2;
+  const pt = (r, a) => (r * Math.cos(a)).toFixed(2) + " " + (r * Math.sin(a)).toFixed(2);
+  const [r0, r1] = [70, 104];
+  const parts = [svg("circle", { r: 104, fill: "var(--card, #fff)", stroke: "var(--line, #ccc)" }),
+                 svg("circle", { r: 62, fill: "none", stroke: "var(--line, #ccc)", "stroke-dasharray": "2 3" })];
+  if (dial.start === dial.end) {
+    parts.push(svg("circle", { r: (r0 + r1) / 2, fill: "none", stroke: "#2da44e", "stroke-width": r1 - r0, opacity: "0.55" }));
+  } else {
+    const span = (dial.end - dial.start + 1440) % 1440, big = span > 720 ? 1 : 0;
+    const a0 = ang(dial.start), a1 = ang(dial.end);
+    parts.push(svg("path", { fill: "#2da44e", opacity: "0.55",
+      d: `M ${pt(r0, a0)} L ${pt(r1, a0)} A ${r1} ${r1} 0 ${big} 1 ${pt(r1, a1)} L ${pt(r0, a1)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)} Z` }));
+  }
+  for (const [m, colour] of [[dial.start, "#0a7d26"], [dial.end, "#b3261e"]])
+    parts.push(svg("line", { x1: pt(r0 - 4, ang(m)).split(" ")[0], y1: pt(r0 - 4, ang(m)).split(" ")[1],
+      x2: pt(r1, ang(m)).split(" ")[0], y2: pt(r1, ang(m)).split(" ")[1], stroke: colour, "stroke-width": "3" }));
+  parts.push(svg("text", { y: "-2", "text-anchor": "middle", "font-size": "12", "font-weight": "700" },
+    dial.start === dial.end ? "all day" : toText(dial.start) + "–" + toText(dial.end)));
+  parts.push(svg("text", { y: "13", "text-anchor": "middle", "font-size": "9", fill: "gray" }, "click " + STEPS[dial.step]));
+  $("sch-dial").replaceChildren(...parts);
+  const hourStep = dial.step % 2 === 0, key = dial.step < 2 ? "start" : "end";
+  const current = hourStep ? Math.floor(dial[key] / 60) : dial[key] % 60;
+  const buttons = [];
+  const place = (r, a, w) => `position:absolute;left:${(120 + r * Math.cos(a) - w / 2).toFixed(1)}px;top:${(120 + r * Math.sin(a) - 10).toFixed(1)}px;`;
+  const look = (on, active) => `width:${active ? 26 : 22}px;height:20px;padding:0;border:0;border-radius:10px;cursor:pointer;`
+    + `font-size:${active ? 11 : 10}px;background:${on ? "#1f6feb" : "transparent"};color:${on ? "#fff" : "inherit"};`
+    + (active ? "" : "opacity:.45;");
+  for (let h = 0; h < 24; h++)
+    buttons.push(el("button", { type: "button", "data-hour": String(h), title: STEPS[dial.step] + " " + pad(h),
+      style: place(87, ang(h * 60 + 30), hourStep ? 26 : 22) + look(hourStep && h === current, hourStep),
+      onclick: () => { if (dial.step % 2 === 1) dial.step -= 1; pick(h); } }, pad(h)));
+  for (let m = 0; m < 60; m += 5)
+    buttons.push(el("button", { type: "button", "data-minute": String(m), title: STEPS[dial.step] + " " + pad(m),
+      style: place(44, (m / 60) * 2 * Math.PI - Math.PI / 2, !hourStep ? 26 : 22) + look(!hourStep && m === current, !hourStep),
+      onclick: () => { if (dial.step % 2 === 0) dial.step += 1; pick(m); } }, pad(m)));
+  $("sch-hours").replaceChildren(...buttons);
+  $("sch-start-t").textContent = toText(dial.start); $("sch-end-t").textContent = toText(dial.end);
+  $("sch-from").className = dial.step < 2 ? "primary" : ""; $("sch-to").className = dial.step >= 2 ? "primary" : "";
+  $("sch-hint").textContent = dial.start === dial.end ? "from = to: all day"
+    : (dial.start > dial.end ? "across midnight, counted to the day it starts" : "");
+}
+$("sch-from").addEventListener("click", () => { dial.step = 0; drawDial(); });
+$("sch-to").addEventListener("click", () => { dial.step = 2; drawDial(); });
+$("sch-days").replaceChildren(...DAYS.map((d, i) => el("label", {}, el("input", { type: "checkbox", value: String(i) }), " " + d)));
+$("schedule-edit").addEventListener("click", () => {
+  const s = state.schedule || { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
+  dial.start = toMin(s.start); dial.end = toMin(s.end); dial.step = 0;
+  drawDial();
+  for (const box of $("sch-days").querySelectorAll("input")) box.checked = s.days.includes(+box.value);
+  $("schedule-dialog").showModal();
+});
+$("schedule-dialog").addEventListener("close", async () => {
+  const how = $("schedule-dialog").returnValue;
+  if (how !== "save" && how !== "always") return;
+  const s = how === "always" ? { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] } : {
+    start: toText(dial.start), end: toText(dial.end),
+    days: [...$("sch-days").querySelectorAll("input:checked")].map((b) => +b.value) };
+  try { await api("/api/schedule", s); toast("Schedule saved.", true); refresh(); }
+  catch (err) { toast(err.message); }
+});
+$("remove-queued").addEventListener("click", async () => {
+  const n = state.tasks.filter((t) => t.removable).length;
+  if (!n) { toast("No task waits to start."); return; }
+  if (!confirm("Remove " + n + " tasks that have not opened a chat yet? Their issues can be picked again.")) return;
+  try { const r = await api("/api/remove-queued", {}); toast(r.removed + " removed.", true); setTimeout(refresh, 300); setTimeout(refresh, 1500); }
+  catch (err) { toast(err.message); }
+});
 
 function renderHeader() {
   const counts = {};
@@ -473,12 +1086,20 @@ function renderHeader() {
     return el("span", { class: "chip", style: "background:var(--s-" + t.colour + ")", title: counts[s] + " " + s }, t.emoji + " " + counts[s]);
   }));
   $("supervisor").textContent = state.supervisor || "";
+  $("schedule-box").hidden = !state.schedule;
+  if (state.schedule) {  // U5b
+    $("schedule-text").textContent = state.schedule_text + (state.schedule_open ? "" : " · waiting for the schedule");
+  }
+  const par = $("parallel");
+  $("parallel-box").hidden = state.parallel == null;
+  if (state.parallel != null && document.activeElement !== par) par.value = state.parallel;
   $("banner").hidden = !state.banner;
   $("banner").textContent = state.banner || "";
   const pick = $("opt-browser"), names = state.browsers || [];
   if (pick.options.length - 1 !== names.length) {
-    const keep = pick.value || JSON.parse(localStorage.getItem("options") || "{}").browser || "";
-    pick.replaceChildren(el("option", { value: "" }, "bridge default"), ...names.map((b) => el("option", { value: b }, b)));
+    const keep = pick.value || localStorage.getItem("browser") || JSON.parse(localStorage.getItem("options") || "{}").browser || "";
+    const none = names.length > 1 ? "choose a browser" : "bridge default";
+    pick.replaceChildren(el("option", { value: "" }, none), ...names.map((b) => el("option", { value: b }, b)));
     if (names.includes(keep)) pick.value = keep;
   }
 }
@@ -510,7 +1131,8 @@ function renderAll() {
   renderBasket();
 }
 
-// Demo screenshots (SPEC §9 U7): ?scene=basket fills the basket, ?scene=answer opens a question.
+// Demo screenshots (SPEC §9 U7): ?scene=basket fills the basket, ?scene=answer opens a question,
+// ?scene=conversation opens a copied conversation.
 function scene(name) {
   if (name === "basket") {
     basket = issues.filter((i) => !i.task && !i.has_pr).slice(0, 3)
@@ -523,6 +1145,9 @@ function scene(name) {
   } else if (name === "answer") {
     const t = state.tasks.find((x) => x.state === "needs-input");
     if (t) { act(t, "answer"); $("answer-text").value = "B — keep the switch as an override."; }
+  } else if (name === "conversation") {
+    const t = state.tasks.find((x) => x.transcript);
+    if (t) showTalk(t);
   }
 }
 
@@ -545,6 +1170,7 @@ function scene(name) {
   };
   if (boot) begin(); else refresh().then(begin);
   renderBasket();
+  loadRepoCounts();
 })();
 </script>
 </body>

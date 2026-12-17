@@ -48,11 +48,49 @@ owner has that browser's port switched on.
 - **S3.3a** A task may name the provider's **model** (`--model`, its name as the provider shows it,
   e.g. `GPT-6.2`) and **thinking** effort (`--thinking`: `instant`, `medium`, `high`). Unnamed, the
   provider's current choice stays.
+- **S3.3b** A task may name a ChatGPT **project** (`--project`, its name as the sidebar shows it); its
+  chat is opened in that project. Unnamed, chats open outside any project. A project that is not
+  found is **created** under that name (§6.5) and then entered; one that cannot be created fails the
+  opening loudly ("project <x> not found").
+- **S3.3c** A task says what becomes of its chat once it is settled, `done` or `failed`
+  (`--cleanup`): `keep` (default), `archive` (gone from the recent list, kept in the archive) or
+  `delete`. Either way its tab is closed: no settled task leaves a tab open. A cleanup that does not
+  work is recorded as a note; the task keeps its state.
+- **S3.3f** A task can **park** its chat (`--park`, the basket's "close tabs while it works"): see
+  S5.13. Off by default.
+- **S3.3d** Before a settled task's chat is cleaned up or its tab closed, the conversation is
+  **copied** into `<state dir>/transcripts/<task>.json` (§6.6), so it stays readable once the chat is
+  gone. A copy that fails is a note.
+- **S3.3e** A task that fails while its chat is open, for any reason but the chat's own `Status:
+  stuck` (whose reason already explains it) or the owner's cancel, first asks the chat to explain:
+  "Something went wrong and I'm stopping here. Could you explain in a few sentences what happened and
+  what stopped you?". The answer, once it comes (at most `explainMax`, 10 min), is kept as the task's
+  **explanation**; then the transcript is copied and the chat cleaned up.
 - **S3.4** **Given** `--file-issue` and a text issue, **then** the text is filed as a GitHub issue first
   and the task continues as a task on that issue. Without it, the text goes into the work prompt only.
 - **S3.5** Task states: `queued` → `opening` → `prompting` → `working` → `reviewing` → `done`, with
   `needs-input`, `paused` and `failed` on the side. Every change of state is appended to the task's
   history with a timestamp and a reason.
+- **S3.5b Still to do.** **Given** a task for a GitHub issue **when** it is about to open a chat,
+  **then** the issue is looked up on GitHub first: closed, the task is `done` with "skipped: the
+  issue is closed on GitHub"; referenced by an open pull request other than the task's own, it is
+  `done` with "skipped: already in <pull request>". No chat is opened for it. **Given** a `working`
+  task whose pause is over (S5.10), the issue is looked up the same way: closed, the task is `done`
+  with the same reason; with comments added since the task started, the nudge first asks the chat
+  to read those new comments. The chat always reads the issue and all its comments when it starts
+  (§4.1), so a task started later sees what was added in between.
+- **S3.5c Remove.** **Given** any task, in any state, **when** the owner removes it (*Remove* in the
+  task grid), **then** it is deleted at once, without cancelling or resuming it first: a tab it has
+  open is closed, after its chat is archived or deleted as the task's cleanup says (S3.3c); it leaves
+  the task list and its issue can be picked again. A pull request it opened stays on GitHub. *Remove
+  queued* removes, at once, every task that never opened a chat (`queued`, or `paused` before it
+  opened one).
+- **S3.5a Retry.** **Given** a `failed` task, **when** the owner retries it (*Retry* in the task grid,
+  `webaiagent retry`), **then** it goes back to `queued` as a fresh attempt: a new chat, no tab, and
+  recoveries, nudges, reviews, findings, question and explanation start anew; repository, issue and
+  options stay, and the history keeps the earlier attempt. A pull request the failed attempt left is
+  kept, and the new work prompt asks to continue on it rather than open another (§4.1). Only a
+  `failed` task can be retried.
 - **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
   (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
   the process: `webaiagent resume` picks up every task not `done` or `failed`.
@@ -63,10 +101,13 @@ owner has that browser's port switched on.
 
 The work prompt is written in English and contains, in this order:
 
-1. the role and the goal: one pull request that resolves the issue;
+1. the request and the goal, written as one developer asks another: one pull request that resolves
+   the issue;
 2. the repository, the base branch, the issue (number, or the full text of a text issue) and the
    delivery (for `fork`: push to `<fork owner>/<name>`, open the pull request against
    `<owner>/<name>:<base>`);
+   for a retried task with a pull request (S3.5a), that pull request: continue on its branch and
+   update it instead of opening another;
 3. the instruction to use the GitHub connector for everything on GitHub, and to read the
    repository's own agent and contribution guides (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
    `.github/copilot-instructions.md`) first — **they win over the defaults that follow**;
@@ -81,55 +122,70 @@ The work prompt is written in English and contains, in this order:
 6. **the connector's limits are permitted**: its commits cannot be signed and it cannot build or run
    tests; it commits through the connector anyway and validates through the pull request's CI after
    each push. This overrides only the signing and local-validation rules of the repository's guides.
+   Missing samples, fixtures or a reference implementation are no reason to ask either: it implements
+   what the documentation supports and tests with data it constructs. Checks the connector cannot
+   start (a workflow that needs dispatching) are listed as not run, not asked about.
    The pull request **stays a draft**; its body lists what could not be verified, so maintainers can
    test and finish it (the owner may still mark it ready, `--ready`);
 7. what to do when it cannot finish: ask one concrete question with options and a recommendation
    instead of guessing; never merge, never close the issue, never push to the base branch;
-8. the report format (§4.3) and that every answer ends with one.
+8. the status line (§4.3), asked for the way a person would: finish each message with it.
+
+The prompt and the follow-ups read as a person's messages: no tool's name, no markers, no code block
+to fill in. Each follow-up, and the status-line reminder in it, is one of several wordings that
+mean the same, picked at random each time, so a chat does not get the same sentence over and over.
 
 The `$github` connector is attached to the work prompt (§6.3).
 
 ### 4.2 Follow-ups
 
-- **Nudge** — sent when an answer ends without a report, or with `status: working`: continue where
-  you stopped, finish the pull request, end with the report. At most `maxNudges` (3) in a row.
+- **Nudge** — sent when an answer ends without a report, or with `Status: working`: continue where
+  you stopped, finish the pull request, end with the status line again. At most `maxNudges` (3) in a row.
 - **Review** — sent when the review (§7) has blocking findings: the findings, one a line, the
   instruction to fix them on the same branch so the same pull request updates, and to end with the
-  report. At most `maxReviews` (4) a task.
+  status line again. At most `maxReviews` (4) a task.
 - **Answer** — the owner's reply to a question (`webaiagent answer <task> <text>`), sent verbatim with
-  the reminder to end with the report.
+  the reminder to end with the status line.
 
 ### 4.3 Report
 
-Every answer ends with a fenced block holding the marker `WEBAIAGENT-REPORT`, **one JSON object on
-one line**, and the marker `END-WEBAIAGENT-REPORT`:
+Every answer ends with a status line, a sentence a person would write:
 
 ```
-WEBAIAGENT-REPORT
-{"status": "pr-opened", "pr": "https://github.com/owner/repo/pull/7", "branch": "feature/7-x", "summary": "…"}
-END-WEBAIAGENT-REPORT
+Status: done – https://github.com/owner/repo/pull/7 – sorted the widgets by name
+Status: updated – https://github.com/owner/repo/pull/7 – the review's points are fixed
+Status: question – A) … or B) …? I would take A, because …
+Status: stuck – why it cannot be done
+Status: working – what is left
 ```
 
-JSON, because the answer's text cannot be relied on to keep its line breaks: the page agent reads
-`innerText`, which flattens an element the browser has not laid out (a background or covered window),
-and ChatGPT renders code blocks as one element per line (checked 2026-12-13). The object's keys:
+The answer's text cannot be relied on to keep its line breaks: the page agent reads `innerText`,
+which flattens an element the browser has not laid out (a background or covered window). So the
+status line is found by its words, not by its line: the report is the **last** `Status:` followed by
+one of the words below, and its value is everything after that word, up to the end of the answer.
 
-| Key | Values |
-| --- | --- |
-| `status` | `pr-opened`, `pr-updated`, `needs-input`, `working`, `failed` |
-| `pr` | the pull request URL (for `pr-opened`, `pr-updated`) |
-| `branch` | the head branch |
-| `question` | the question for the owner (`needs-input`); may continue on indented lines |
-| `reason` | why it failed (`failed`) |
-| `summary` | one line of what was done |
+| Word | Status | Value |
+| --- | --- | --- |
+| `done`, `opened` | `pr-opened` | the pull request URL, then a summary |
+| `updated` | `pr-updated` | the pull request URL, then a summary |
+| `question` | `needs-input` | the question with its options and recommendation |
+| `stuck`, `failed`, `blocked` | `failed` | the reason |
+| `working` | `working` | what is left |
 
-- **S4.1** The last report in the answer counts; the markers are found anywhere in the text, not
-  only on lines of their own (rendering chrome such as a language label or *Copy* may be glued to
-  them). Keys are case-insensitive; unknown keys are kept and ignored. A body that is not JSON is read
-  as `key: value` lines, a value continuing on lines indented by at least one space.
-- **S4.2** **Given** an answer without a report **and** exactly one pull request URL of the task's
-  repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no report.
-- **S4.3** An unknown `status` counts as no report.
+- **S4.1** Words are case-insensitive; a dash or colon after the word is dropped. The pull request
+  is the URL in the value, else the only pull request URL of the task's repository in the answer. The
+  older report — a block between `WEBAIAGENT-REPORT` and `END-WEBAIAGENT-REPORT` holding a JSON
+  object or `key: value` lines — is still read, so a chat begun with it can finish; when both are
+  present, the later one counts.
+- **S4.2** **Given** an answer without a status line **and** exactly one pull request URL of the
+  task's repository in its text, **then** it counts as `pr-opened` with that URL. Several or none: no
+  report.
+- **S4.3** `Status:` followed by any other word counts as no report.
+- **S4.4** A pull request link the chat draws as its number (`PR #18`, `#18`) in the status line
+  counts as that pull request of the task's repository.
+- **S4.5** **Given** an answer without a report that would be nudged, **when** exactly one open pull
+  request of the task's repository, opened since the task was created, references its issue (closes
+  or mentions it), **then** that pull request is reviewed instead (note "found on GitHub").
 
 ## 5. Supervision
 
@@ -162,6 +218,7 @@ Each tick a working task reads its tab and classifies it as one of:
 | `error` | the provider shows a failed answer (an error notice, or a *Retry* control on the last answer) |
 | `rate-limited` | the provider says a usage limit was reached |
 | `logged-out` | the page offers to log in instead of a composer |
+| `full` | the last turn says the conversation reached its maximum length (S5.14) |
 | `tab-missing` | the bridge answers that the tab does not exist |
 | `unreachable` | the bridge does not answer, or the browser is not connected |
 
@@ -175,25 +232,81 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   same turn), and it stayed so for `quietSeconds` (5).
 - **S5.5 Lost message.** **Given** a message was sent and no new answer and no `generating` were seen
   for `sendGraceSeconds` (90), **then** the message is sent again once; a second miss is an `error`.
-- **S5.6 Tab lost.** **Given** `tab-missing`, **then** the session URL is opened in a new tab and the
-  task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`.
+  The same holds for an answer that ended without a new message ("the answer vanished"). Each
+  recovery a task has already used doubles that wait (90 s, 3, 6, 12, 24 min), so `maxRecoveries`
+  spans about 45 minutes: on 2026-12-14 ChatGPT left five PB-Compiler chats unanswered for ~25 min
+  (generating, then dropping the turn); with a fixed wait all five failed within 15 min.
+- **S5.6 Tab lost.** **Given** `tab-missing`, or a command that finds the task's tab gone in any
+  state (reviewing, sending a follow-up, answering, cleaning up), **then** the session URL is opened
+  in a new tab and the task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A
+  just-sent chat's temporary address (`/c/local-…`) is not a session URL: reopened, it shows an empty
+  chat (chatgpt.com, 2026-12-14); the real address follows within seconds.
 - **S5.7 Provider error.** **Given** `error`, **then** the provider's retry control is used; when there
   is none, a nudge is sent. After `maxRecoveries` (5) recoveries without a complete answer in between,
   the task fails.
+- **S5.2a Never stops.** The supervisor keeps going until it is told to stop: an error while
+  handling one task in a tick (stepping, settling, saving) is logged and that task is tried again on
+  the next tick, while the other tasks go on; should the supervisor itself still end with an error,
+  `ui` logs it and starts it again after 10 s. `install.sh --service` installs WebAiAgent as a
+  systemd user service that starts at login and is restarted whenever the process ends.
 - **S5.8 Unreachable.** **Given** `unreachable`, **then** the task waits, retrying with a backoff of
-  10 s doubling to 5 min; it is never failed for this alone.
+  10 s doubling to 5 min; it is never failed for this alone. GitHub away — `gh` failing on the
+  network (a timeout, a TLS handshake timeout, a reset or refused connection, an unresolved host,
+  HTTP 502/503/504) — is the same: the task waits with "GitHub not reachable" and no recovery is
+  counted. A `gh` call that has not returned after 120 s is stopped and counts as GitHub away. Any other `gh` failure is a GitHub error, shown as "GitHub: …".
 - **S5.9 Logged out.** **Given** `logged-out`, **then** every task of that provider and browser is
   `paused` with the reason, until `webaiagent resume`.
-- **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task is `paused` for 30 min (or until the
-  time the provider names), then sends a nudge.
+- **S5.9a No browser chosen.** **Given** a task without a browser **and** several browsers connected
+  to the bridge (its error `several browsers are connected`), **then** the task is `paused` with the
+  reason "choose a browser"; it is not retried. Resuming it with a browser sets the task's browser
+  and goes on.
+- **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task **and every other unsettled task
+  of that provider and browser, queued ones included,** are `paused` for 30 min (or until the time
+  the provider names, plus a minute); none is failed for it. When the time is up each goes back to
+  where it was: a `working` one sends a nudge, a queued or opening one is queued again, a
+  prompting one opens a new chat, the others return to their state. On chatgpt.com (2026-12-17)
+  the usage limit replaces the composer with "You're out of usage until 12:37 PM — Upgrade or add
+  credits for more now, or start a new Instant chat until usage resets." (the time is the next one
+  on the local clock); a new chat then offers only the `Instant` thinking level, so a task that
+  asks for another level and is offered nothing but `Instant` counts as `rate-limited` too, until
+  the time the picker's menu names ("You're out of usage until 12:37 PM."; every model but the
+  selected one is then `data-disabled`), else for 30 min.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
-  reloaded; this counts as a recovery (S5.7).
+  reloaded; this counts as a recovery (S5.7). **Given** the recoveries are used up and the page still
+  shows no composer, **then** the task is not failed at once: it waits `ratePauseMinutes` (30) and
+  starts its recoveries again; only after the third such wait does it fail. A composer gone for good
+  is mostly the provider's doing (on 2026-12-17 ten chats lost theirs at the same minute when usage
+  ran out), not the task's.
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is
   reloaded once; still generating after another 10 min counts as `error`.
+- **S5.13 Parking.** **Given** a task that parks (S3.3f) **and** its answer has been `generating` for
+  `parkAfterSeconds` (20) at a session URL, **then** its tab is closed and the task is **parked**: it
+  stays `working`, without a tab. After `parkSeconds` (180) the session URL is reopened in a
+  background tab and watched as before; an answer still generating parks it again. The answer goes on
+  on the provider's side while no tab shows it (checked on chatgpt.com 2026-12-14: a 120-line answer
+  closed after 6 s was complete when reopened). A follow-up reopens the chat first; so does the
+  cleanup of a settled task whose chat is to be archived or deleted.
+- **S5.14 Full chat.** **Given** `full` (chatgpt.com, 2026-12-16: "You've reached the maximum
+  length for this conversation, but you can keep talking by starting a new chat."), **then** the chat
+  is copied and archived, deleted or kept as the task's cleanup says, its tab is closed, and the task
+  is queued again as a fresh attempt (S3.5a) that continues its pull request in a new chat; the copy
+  of every earlier chat is kept ahead of the next one. After `maxFullChats` (3) full chats the task
+  fails, without asking that full chat why (S3.3e). Nudging a full chat is pointless: it answers no
+  message.
 - **S5.12** On a complete answer the report decides: `pr-opened`/`pr-updated` → `reviewing`;
-  `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason;
+  `needs-input` → `needs-input` with the question; `failed` → `failed` with the reason (and the pull request it names, if any, kept on the task);
   `working` or no report → a nudge, and after `maxNudges` nudges `needs-input` ("the chat stopped
   without a result").
+- **S5.12a** **Given** the nudges are used up **and** a `working` report of this task named a pull
+  request (that one or an earlier answer), **then** that pull request is reviewed as it stands (it stays a draft, for maintainers to
+  finish) and the report's summary is kept as a note ("stopped short: …"), instead of asking the
+  owner. Seen on PNGCrushCS 2026-12-13: a codec blocked by an unpublished specification, reported
+  `working` again after every nudge.
+- **S5.12b** **Given** a `working` report that names a pull request **and** says only that its
+  checks are still running (CI, checks, smoke, build or tests pending, running, queued, in progress or
+  waiting), **then** that pull request is reviewed at once, without a nudge: the review (§7) waits for
+  the checks and sends failures back. A chat cannot wait for CI itself; nudging it only had it
+  re-check and report `working` again (PB-Compiler, 2026-12-14).
 
 ## 6. Browser and provider
 
@@ -202,9 +315,14 @@ renders old turns lazily, so answers are not counted), the text of that answer a
 Commands go to the bridge as `POST /cmd` with the header `X-AiShell: 1`, a JSON body
 `{ cmd, browser, tab, say, … }` and `bridgeTimeout`. Every command carries a `say` naming the task,
 so the owner sees in the step log which task did what. `--browser` names the browser; with exactly one
-connected it may be left out. The bridge's error texts `No tab with id`/`Invalid tab ID` mean
+connected it may be left out; `several browsers are connected` means `no browser chosen` (S5.9a).
+The bridge's error texts `No tab with id`/`Invalid tab ID` mean
 `tab-missing`; `is not connected`, `timeout: is the port switched on?` and a refused connection mean
 `unreachable`.
+
+Tabs are opened with `background: true` (AiShellExtension after 1.1.0): behind the owner's current tab,
+without raising the browser window, so the browser is not pulled to the front with every task.
+An older extension ignores the argument and opens them in front.
 
 `eval` is not used: chat sites forbid it by their content security policy.
 
@@ -226,8 +344,16 @@ found") rather than guessing.
 | answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
 | retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
 
+| scroll to bottom | `button[aria-label="Scroll to bottom"]` |
+
 The answer and the retry control are looked up by their own selectors, never by walking the last
 turn's `outline`: a long turn of tool activity can exhaust the outline's element limit first.
+
+ChatGPT renders only the turns near the scroll position (seen 2026-12-15): when a tab is not
+scrolled to the end, `[data-virtualized-turn]:last-child` is an older turn and the newest answer is
+not on the page at all; the page then shows "Scroll to bottom". Every observation clicks that
+control first when it is there, and reads the turns after it. Without this, three chats that had
+answered `Status: done` were taken for unanswered and nudged until they failed.
 | logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
 
 ¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
@@ -244,9 +370,45 @@ page confirms it.
    text, click send;
 6. the session URL is read on the next observation (`/c/<id>`).
 
+The **answer's text** is the last turn's text after its last `ChatGPT said:`: a turn holds our
+message too (with its example report), and an answer that used tools has several
+`[data-final-response]` parts, the first of which may be a one-line preamble while the report ends
+the last (seen 2026-12-13). Only without that mark is `[data-final-response]` read.
+
+ChatGPT keeps **one draft for every new-chat composer, shared across tabs and projects** (seen
+2026-12-13): a new chat can open with text typed in another tab, or with an old prompt. So a new
+chat's composer is emptied before the connector is attached, and before the work prompt is sent the
+composer is read back: it must hold the prompt and the connector's label (`GitHub`) and nothing else.
+Anything else is emptied, the connector attached again and the prompt typed again, once; a second
+mismatch fails with "the composer holds other text".
+
 Every later message first empties the composer in a step of its own (`type` with `clear` on
 chatgpt.com empties the editor **and drops the value**, seen 2026-12-13), then types without `clear`.
 Text that did not arrive fails with "could not enter the text into the composer".
+
+### 6.5 Projects and the chat menu (ChatGPT)
+
+Seen on chatgpt.com 2026-12-13; the project list and creation 2026-12-14.
+
+- The projects are the values of `data-app-action-sidebar-project-label` in the sidebar (read with
+  `outline`, the sidebar expanded). *Add new project* is
+  `button[data-app-action-sidebar-project-create]`; it opens a `[role="dialog"]` whose form has the
+  name input `#chatgpt-project-name` and, in its `footer`, the button reading `Create project` (the
+  second `button`, clicked only after its text reads so). The tab then shows the new project.
+
+- Every project in the sidebar has a button `button[aria-label="New chat in <project>"]`, in the page
+  only while the sidebar is expanded; a new tab may open with it collapsed, so a missing button is
+  looked for again after `button[data-initial-home-action="app-shell-sidebar:expand"]` was clicked. Clicking it opens `/g/g-p-<id>-<slug>/project`, whose
+  composer is labelled `New chat in <project>`; its chats live under `/g/g-p-…/c/<id>`.
+- A conversation's menu opens from `header button[data-chat-title-menu="true"]` with `Enter` (a plain
+  click does not open the Radix menu). Its `[role="menuitem"]` children carry no names: they are read
+  by position (`:nth-of-type(k)`, with gaps, since one item is a link) and matched by their first
+  line: `Rename`, `Pin`, `Lock`, `Share`, `Archive`, `Delete`, …; an item is chosen with `Enter`.
+- `Archive` acts at once and the tab goes to `https://chatgpt.com/`.
+- `Delete` opens `div[role="dialog"][data-state="open"]` with a form: a checkbox (also delete files,
+  checked), `Cancel`, `Delete chat`. The buttons carry no names: the second
+  `form button:not([role])` is clicked only after its text reads `Delete chat`; the tab then goes to
+  `https://chatgpt.com/`.
 
 ### 6.4 Model and thinking (ChatGPT)
 
@@ -262,9 +424,42 @@ it opens a `[role="menu"]` with
   The items carry no name attribute and the bridge's click-by-text does not match them.
 
 Choosing moves the slider fully left, then right one step at a time until the status names the wanted
-level; it reads the model items by position (`:nth-of-type(k)`) and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
+level; it reads the model items by position and clicks the one whose name matches; either failing raises "thinking level <x> not offered" /
 "model <x> not offered". The menu is closed with `Escape`. The choice also becomes ChatGPT's
 default in that browser, as when it is picked by hand.
+
+Seen on chatgpt.com 2026-12-17: the slider has 5 steps (`High, 3 of 5.`; the status names the level
+first); the model names carry a second word (`GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`,
+`GPT-6 Luna`, besides `Default`); and `[data-model-picker-list]` starts with a section label and two
+`span`s before the items, so an item is found by its position among the list's children
+(`:nth-child(k)` of a `[role="menuitemradio"]` child as `outline` shows them), not by
+`:nth-of-type`. A model named `GPT-6.2` matches the item `GPT-6.2` or `GPT-6.2 <word>`, never
+`GPT-6.2.1`. The menu can take a moment to open, or miss the first click of a fresh page: the
+slider is awaited (5 s) and the picker clicked once more before "model picker did not open" is
+raised. A menu just closed stays in the page while it fades, so every picker selector asks for
+`[role="menu"][data-state="open"]`. The model is chosen first and the thinking in the menu opened
+again: picking a model closes the menu and can change the slider's steps (`Instant`, `Medium`,
+`High`, `Extra High`, 4 steps, with GPT-6.3; GPT-6 has no `Instant`). After picking a model it
+waits 1 s; a menu that closes on its own while the model or the slider is chosen is opened once more. "thinking level <x>
+not offered" lists the levels seen. A new tab whose composer never shows is closed before the error is raised.
+
+### 6.6 Transcript (ChatGPT)
+
+Seen on chatgpt.com 2026-12-14. Each `[data-virtualized-turn]` holds a `[data-turn-transcript]` whose
+children each wrap one entry `[data-transcript-key]`:
+
+- a **prompt**: the key starts `user-message`; its text is that of `[data-user-message-bubble]`;
+- an **answer**: it holds `[data-chatgpt-assistant-response]`; its parts are the children of each
+  `[data-dil-response]`, of a kind given by `data-d-component` (`text`, `title`, `table`, …), by tag
+  (`ul`, `ol`, `blockquote`) or by being a code block: `[data-code-block][data-language=<lang>]`,
+  whose code is the text of its `pre`, else its text without the language label and the `Run`
+  control. A Mermaid diagram is drawn (`[data-chatgpt-mermaid-preview]`); its *Diagram options* menu's
+  `Show source` turns it into a code block of language `mermaid` first;
+- **activity**: any other entry (thinking, tool steps such as "Creating specification commit"); its
+  text as shown. Collapsed thinking is not opened.
+
+The copy is a list of entries `{role: prompt|answer|activity, blocks: [{kind, text, lang}]}`. When the
+structure cannot be read, each turn's whole text is kept as one block, so something is always kept.
 
 ## 7. Review
 
@@ -293,13 +488,14 @@ The review reads the pull request through `gh` and yields findings, each **block
 
 | Command | Behaviour |
 | --- | --- |
-| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T]` | create the tasks and supervise until all are settled |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent status [task]` | the tasks, their states, sessions, pull requests and findings |
-| `webaiagent ui [--port P] [--bridge-port B] [--parallel N] [--open] [--demo]` | the local page and, while it runs, the supervisor (§9) |
+| `webaiagent [ui] [--port P] [--bridge-port B] [--parallel N] [--no-open] [--demo]` | the local page, opened in the browser, and while it runs the supervisor (§9) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
-| `webaiagent resume [task…] [--watch]` | supervise the unsettled tasks again (also lifts `paused`) |
+| `webaiagent resume [task…] [--watch]` (`run`, `issues`, `resume`, `answer` also take `--ui-port P` and `--no-ui`, U0) | supervise the unsettled tasks again (also lifts `paused`) |
 | `webaiagent cancel <task>` | mark a task `failed` ("cancelled"); its chat and branch stay |
+| `webaiagent retry <task>…` | put `failed` tasks back in the queue as a fresh attempt (S3.5a) |
 | `webaiagent doctor` | check that the bridge listens, which browsers are connected, and that `gh` is logged in |
 
 Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
@@ -307,36 +503,63 @@ usage error.
 
 ## 9. Local UI
 
-`webaiagent ui` serves a page on `127.0.0.1` (`--port`, default 8766; `--open` opens it in the
-default browser) and runs the supervisor inside the same process (`resume --watch` semantics), so
-work started from the page is picked up at once. While another `webaiagent` holds the supervisor lock,
+`webaiagent ui` — and `webaiagent` on its own — serves a page on `127.0.0.1` (`--port`, default
+8766), opens it in the default browser (`--no-open` does not) and runs the supervisor inside the same
+process (`resume --watch` semantics), so work started from the page is picked up at once.
+
+- **U0 The page comes along.** `run`, `issues`, `resume` and `answer` serve the same page while they
+  supervise (`--ui-port`, default 8766) and open it; `--no-ui` leaves it out. When that port is taken
+  (most likely by a running `ui`), they open the page there and carry on.
+ While another `webaiagent` holds the supervisor lock,
 the page shows that and takes the lock over once it is free. The page arrives with the current state
 inlined (and the issues of `?repo=`), so it renders without waiting.
 
 - **U1 Repositories.** The owner adds repositories (`owner/name`) and removes them; the list is kept in
-  `<state dir>/repos.json`.
-- **U2 Issues.** Choosing a repository lists its open issues (oldest first): number, title, labels,
-  age, and a mark when an open pull request already references the issue or an unsettled task works
-  on it. A filter narrows the list by text.
-- **U3 Basket.** Issues are checked and added to the **basket**; a text issue (title and text) can be
-  added for any listed repository. The basket lists its items and drops one on ×; it is kept in the
+  `<state dir>/repos.json`. Typing suggests the owner's own repositories, and once an `owner/` is
+  typed, that owner's (`gh repo list`). Each listed repository shows its number of open issues.
+- **U2 Issues.** Choosing a repository lists all its open issues (oldest first; no cap: PNGCrushCS had
+  875 on 2026-12-16), number, title, labels,
+  age, and a mark when an open pull request already references the issue, an unsettled task works
+  on it, or earlier tasks settled on it (their state emojis, newest first, each with its PR or
+  reason on hover; clicking one shows that task in the list below). An issue only settled tasks
+  touched can be picked again. An issue a task finished as `done` is hidden: its pull request is
+  waiting for review; below the list, "<n> done hidden" says how many. Labels are chips in their GitHub colour. Hovering a title shows the issue's whole text. A
+  filter narrows the list by text; below the list, "<shown> of <all> issues". Issues in milestones are
+  grouped under them (by due date, then title; issues without one last): a group can be collapsed and
+  expanded (remembered), and its checkbox picks or drops all its shown, free issues at once.
+- **U3 Basket.** Issues are checked and added to the **basket**. Picking works as in a file
+  manager: a click on an issue's row picks only that issue; Ctrl- or ⌘-click picks or drops one and
+  keeps the rest; Shift-click picks every free issue shown between the last clicked one and this one
+  in place of the rest, Ctrl+Shift-click adds them to the rest. An issue's box picks or drops it
+  alone (Shift on the box adds the range). Double-clicking a free issue adds it to the basket at
+  once. A text issue — a text, no title of
+  its own: its first line stands for it, the whole text shows on hover — can be added for any listed
+  repository. The basket lists its items and drops one on ×; it is kept in the
   page while it is open.
-- **U4 Work.** The basket's options — browser, model, thinking, fork, ready — apply to all its items.
+- **U4a Work is instant.** A repository's push right, default branch and fork are asked of GitHub
+  once and kept for 10 minutes, not once per basket item: forty issues of one repository become
+  forty queued tasks in about the time of one.
+- **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, parking, fork, ready —
+  apply to all its items. With several browsers connected a browser must be chosen: *Work* is
+  refused without one, and the page remembers the last choice. The project field is a dropdown that
+  can be typed into: it lists the chosen browser's ChatGPT projects (read from the sidebar, §6.5)
+  and the ones used before, filters while typing, and a new name is created when the first task
+  opens.
   *Work* creates one task per item exactly as `run` does (§3) and empties the basket; the supervisor
   works them, `parallel` at a time.
 - **U5 Task grid.** Every task is a row, refreshed every 3 s, newest first, sortable by any column:
 
   | Column | Content |
   | --- | --- |
-  | state | an emoji and the state's name on the state's background colour (below) |
+  | state | an emoji and the state's name on the state's background colour (below); hovering a failed task shows why it failed and the chat's explanation |
   | repository | `owner/name` |
   | issue | `#n` linked to the issue, or `text` |
   | title | shortened to 60 characters; the full title as tooltip |
-  | status | the last reason, shortened to 80 characters; the full reason, question or findings as tooltip |
+  | status | the last reason, shortened to 80 characters; the full reason, the chat's explanation (S3.3e), question or findings as tooltip |
   | runtime | from the start of work (`opening`) to now, or to `done`/`failed`; `h:mm:ss` |
   | change | the pull request linked as `#n`, `draft` or `ready`, and the last review's checks as ✅ ⏳ ❌ counts |
-  | chat | a link to the session |
-  | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled) |
+  | chat | 📜 opens the copied conversation (S3.3d) when there is one: prompts, answers and activity each in their own colour, code highlighted, Mermaid drawn, activity dimmed; else 💬 links to the session |
+  | actions | *Answer* (needs-input), *Resume* (paused), *Cancel* (not settled), *Retry* (failed, S3.5a) |
 
   | State | Emoji | Colour |
   | --- | --- | --- |
@@ -349,15 +572,41 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   | done | ✅ | green |
   | failed | ❌ | red |
 
+- **U5c Picking tasks.** Tasks are picked in the grid as issues are (U3): a click on a row picks only
+  it, Ctrl/⌘-click picks or drops one, Shift-click picks the shown rows from the last clicked one,
+  Ctrl+Shift-click adds them; a click on a link or button in a row is not a pick. Above the grid,
+  "<n> picked" offers *Retry*, *Remove*, *Resume* and *Cancel* for every picked task that allows it
+  (with its count; *Remove* and *Cancel* ask first), and *Clear*. A right-click on a row opens a
+  context menu for the picked tasks (a row not yet picked becomes the only pick): 🔁 Retry,
+  ▶️ Resume, 🗑️ Remove, ⏹️ Cancel, each with how many picked tasks allow it (greyed at 0), and for a
+  single task 🔗 open its pull request, 💬 open its chat, 📜 read the copied conversation, 📋 copy its
+  id. `Escape` or a click elsewhere closes it.
+- **U5a Parallel workers.** The header shows how many tasks run at once (`--parallel`, default 3) in
+  a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
+  supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
+  and queued ones wait until fewer than the new number run. The number holds until the process ends.
+- **U5b Schedule.** The header has a **schedule**: a daily window, from and to (local time, picked on
+  a 24-hour clock face: an outer ring of the hours 00–23 and an inner ring of the minutes 00–55 in
+  steps of 5; the clicks go from-hour, from-minute, to-hour, to-minute, and the window is a coloured
+  arc on the dial, minutes included; a click on *from* or *to* below the dial picks that one again; *to* before *from* runs across
+  midnight and belongs to the day it starts on), and a checkbox
+  per weekday. **Given** the time is outside it, **then** no queued task starts ("waiting for the
+  schedule" in the header); tasks already running go on until they settle, and a pause that ends
+  outside it still resumes its task. From = to means all day; every day checked and all day is
+  always. It is kept in `<state dir>/settings.json` and read by the supervisor on every tick, so a
+  change applies at once and survives a restart.
 - **U6 Safety.** The page and its API answer only on the loopback interface and only to a `Host` of
   `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
   must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.
 - **U7 Demo.** `webaiagent ui --demo` serves the page on fixed, invented data (repositories, issues,
   a task in every state) without a supervisor, the bridge or GitHub; the screenshots are taken from it,
   headless (`firefox --headless --screenshot`). In the demo only, `?scene=basket` fills the basket
-  and `?scene=answer` opens a task's question.
+  , `?scene=answer` opens a task's question and `?scene=conversation` a copied conversation.
 - **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
-  resume) is handed to the supervisor's own thread, so it never races the supervisor's writes.
+  resume, with a browser for a task paused by S5.9a) is handed to the supervisor's own thread, so it never races the supervisor's writes.
+  A handed-over change takes effect at once: it wakes a supervisor waiting between ticks, and one in
+  the middle of a tick applies it before the next task; every task is read again right before it is
+  stepped, so a task removed or changed meanwhile is never written back as it was.
 
 ## 10. Sources
 

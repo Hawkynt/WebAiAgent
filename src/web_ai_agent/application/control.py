@@ -22,8 +22,12 @@ def cancel(store: Store, task_id: str, now: float) -> None:
         store.save(t.moved(TaskState.FAILED, "cancelled", now))
 
 
-def resume(store: Store, task_id: str, now: float) -> None:
+def resume(store: Store, task_id: str, now: float, browser: str | None = None) -> None:
+    """Lift a pause; a browser chosen here becomes the task's (S5.9a)."""
     t = store.load(task_id)
+    if browser:
+        t = replace(t, browser=browser)
+        store.save(t)
     if t.state is TaskState.PAUSED:
         back = t.paused_from or TaskState.WORKING
         store.save(
@@ -34,3 +38,17 @@ def resume(store: Store, task_id: str, now: float) -> None:
                 backoff_until=None,
             )
         )
+
+
+def retry(store: Store, task_id: str, now: float) -> None:
+    """Queue a failed task again as a fresh attempt (S3.5a)."""
+    t = store.load(task_id)
+    if t.state is not TaskState.FAILED:
+        raise ValueError(f"{t.id} has not failed ({t.state.value})")
+    store.save(t.retried(now))
+
+
+def remove(store: Store, task_id: str) -> None:
+    """S3.5c: the task is deleted, whatever its state (its chat is left to the supervisor)."""
+    store.load(task_id)
+    store.delete(task_id)
