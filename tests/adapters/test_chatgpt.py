@@ -260,6 +260,8 @@ class Picker(Script):
         if name == "text" and sel == SELECTORS["picker_status"]:
             n = len(self.LEVELS)
             return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of {n}."}
+        if name == "text" and sel == SELECTORS["picker_menu"]:
+            return {"value": getattr(self, "menu_text", "")}
         if name == "outline" and sel == self.LIST:
             label = {"tag": "div", "attrs": ["data-menu-section-label=true"]}
             radio = {"tag": "div", "attrs": ["role=menuitemradio"]}
@@ -770,5 +772,18 @@ def test_out_of_usage_in_place_of_the_composer_is_rate_limited_until_its_time_S5
 def test_only_instant_offered_for_another_level_is_the_usage_limit_S5_10() -> None:
     picker = Picker(level=0)
     picker.LEVELS = ("Instant",)
-    with pytest.raises(UsageLimited):
+    with pytest.raises(UsageLimited) as no_time:
         ChatGpt(picker, sleep=lambda _s: None).choose(9, None, "high", "s")
+    assert no_time.value.until is None
+
+
+def test_the_picker_names_when_usage_comes_back_S5_10() -> None:
+    from datetime import datetime
+
+    picker = Picker(level=0)
+    picker.LEVELS = ("Instant",)
+    picker.menu_text = "You\u2019re out of usage until 12:37 PM.\n\nUpgrade\nGPT-6.2 Sol"  # type: ignore[attr-defined]
+    chat = ChatGpt(picker, sleep=lambda _s: None, now=lambda: datetime(2026, 12, 17, 8, 30))
+    with pytest.raises(UsageLimited) as e:
+        chat.choose(9, None, "high", "s")
+    assert e.value.until == datetime(2026, 12, 17, 12, 38).timestamp()

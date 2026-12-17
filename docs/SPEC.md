@@ -254,7 +254,9 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   the usage limit replaces the composer with "You're out of usage until 12:37 PM — Upgrade or add
   credits for more now, or start a new Instant chat until usage resets." (the time is the next one
   on the local clock); a new chat then offers only the `Instant` thinking level, so a task that
-  asks for another level and is offered nothing but `Instant` counts as `rate-limited` too.
+  asks for another level and is offered nothing but `Instant` counts as `rate-limited` too, until
+  the time the picker's menu names ("You're out of usage until 12:37 PM."; every model but the
+  selected one is then `data-disabled`), else for 30 min.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
   reloaded; this counts as a recovery (S5.7).
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is

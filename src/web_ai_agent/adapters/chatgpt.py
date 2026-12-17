@@ -41,6 +41,7 @@ SELECTORS = {
     "picker": 'button[data-composer-navigation-target="reasoning"]',
     "thinking_slider": '[role="menu"][data-state="open"] [data-reasoning-slider]',
     "picker_status": '[role="menu"][data-state="open"] [role="status"]',
+    "picker_menu": '[role="menu"][data-state="open"]',
     "model_list": '[role="menu"][data-state="open"] [data-model-picker-view-toggle]',
     "model_items": '[role="menu"][data-state="open"] [data-model-picker-list]',
     "model_item": '[role="menu"][data-state="open"] [data-model-picker-list] > :nth-child({k})',
@@ -343,6 +344,10 @@ class ChatGpt:
                 break
             seen = now
         if offered == ["instant"]:  # S5.10: out of usage, a new chat offers only Instant
+            limit = _OUT_OF_USAGE.search(self._text(tab, SELECTORS["picker_menu"], say))
+            if limit:  # the menu names the time (2026-12-17)
+                when = limit.group(0).split("until", 1)[1].strip()
+                raise UsageLimited(f"out of usage until {when}", self._next(limit))
             raise UsageLimited(f"out of usage: thinking level {thinking} not offered (instant)")
         raise ChatError(f"thinking level {thinking} not offered ({', '.join(offered)})")
 
