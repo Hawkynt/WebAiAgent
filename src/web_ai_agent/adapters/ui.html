@@ -68,6 +68,9 @@
   .ell { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mark { cursor: pointer; margin-right: 2px; }
   tr.pickable { cursor: pointer; }
+  #grid tbody tr { cursor: pointer; }
+  #grid tbody tr.sel { box-shadow: inset 4px 0 0 #1f6feb, inset 0 0 0 2px #1f6feb; }
+  #grid tbody tr.sel td { font-weight: 600; }
   @keyframes flash { from { outline: 3px solid var(--accent, #0969da); } to { outline: 3px solid transparent; } }
   tr.flash { animation: flash 2s ease-out; }
   .label { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px;
@@ -241,6 +244,9 @@
       <button type="button" id="remove-queued" style="width:auto" title="Delete every task that has not opened a chat yet (queued, or paused before it began); their issues can be picked again">🗑 Remove queued</button>
       <select id="show" style="width:auto"><option value="all">all</option>
         <option value="active">in flight</option><option value="settled">settled</option></select></h2>
+    <div class="row small" id="task-bar" hidden style="margin-bottom:6px">
+      <b id="task-picked"></b><span id="task-acts" class="row"></span>
+      <button type="button" id="task-clear" style="width:auto">Clear</button></div>
     <div class="scroll" style="max-height:none">
       <table class="grid" id="grid">
         <thead><tr>
@@ -808,6 +814,44 @@ function sortValue(t, key) {
   return (t[key] ?? "").toString().toLowerCase();
 }
 
+// U5c: tasks are picked as issues are (U3).
+const selTasks = new Set();
+let taskAnchor = null, shownTasks = [];
+function pickTask(id, e) {
+  const additive = e.ctrlKey || e.metaKey;
+  const from = shownTasks.indexOf(taskAnchor), to = shownTasks.indexOf(id);
+  if (e.shiftKey && from >= 0 && to >= 0) {
+    if (!additive) selTasks.clear();
+    for (const x of shownTasks.slice(Math.min(from, to), Math.max(from, to) + 1)) selTasks.add(x);
+  } else if (additive) { selTasks.has(id) ? selTasks.delete(id) : selTasks.add(id); taskAnchor = id; }
+  else { const only = selTasks.size === 1 && selTasks.has(id); selTasks.clear(); if (!only) selTasks.add(id); taskAnchor = id; }
+  renderGrid();
+}
+const BULK = { retry: "Retry", remove: "Remove", resume: "Resume", cancel: "Cancel" };
+function renderTaskBar() {
+  for (const id of [...selTasks]) if (!state.tasks.some((t) => t.id === id)) selTasks.delete(id);
+  $("task-bar").hidden = selTasks.size === 0;
+  $("task-picked").textContent = selTasks.size + " picked";
+  const picked = state.tasks.filter((t) => selTasks.has(t.id));
+  $("task-acts").replaceChildren(...Object.entries(BULK).map(([a, label]) => {
+    const n = picked.filter((t) => t.actions.includes(a)).length;
+    return n ? el("button", { type: "button", style: "width:auto", class: a === "cancel" ? "danger" : "",
+      onclick: () => bulk(a, picked.filter((t) => t.actions.includes(a))) }, label + " " + n) : "";
+  }));
+}
+async function bulk(action, tasks) {
+  if ((action === "remove" || action === "cancel") &&
+      !confirm(BULK[action] + " " + tasks.length + " tasks?" + (action === "cancel" ? " Their chats stay open." : " Their issues can be picked again."))) return;
+  let done = 0, failed = "";
+  for (const t of tasks) {
+    try { await api("/api/tasks/" + t.id + "/" + action, {}); done++; selTasks.delete(t.id); }
+    catch (err) { failed = err.message; }
+  }
+  toast(BULK[action] + ": " + done + " of " + tasks.length + (failed ? " (" + failed + ")" : ""), !failed);
+  setTimeout(refresh, 400);
+}
+$("task-clear").addEventListener("click", () => { selTasks.clear(); renderGrid(); });
+
 function renderGrid() {
   const show = $("show").value;
   let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
@@ -823,7 +867,9 @@ function renderGrid() {
     const settings = [t.project && "project " + t.project, t.model, t.thinking,
                       t.cleanup !== "keep" && t.cleanup + " when done",
                       t.park && "tab closed while it works"].filter(Boolean).join(" · ");
-    return el("tr", { style: "background:" + colour, "data-id": t.id },
+    return el("tr", { style: "background:" + colour, "data-id": t.id, class: selTasks.has(t.id) ? "sel" : "",
+      onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
+      onclick: (e) => { if (!e.target.closest("a, button")) pickTask(t.id, e); } },
       el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
       el("td", {}, t.repo),
       el("td", { class: "num" }, t.issue_url ? el("a", { href: t.issue_url, target: "_blank", rel: "noopener" }, t.issue) : t.issue),
@@ -842,6 +888,8 @@ function renderGrid() {
         class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
         onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry", remove: "Remove" }[a]))));
   }));
+  shownTasks = tasks.map((t) => t.id);
+  renderTaskBar();
   $("no-tasks").hidden = state.tasks.length > 0;
 }
 for (const th of document.querySelectorAll("#grid th.sort"))

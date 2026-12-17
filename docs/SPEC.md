@@ -569,6 +569,11 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   | done | ✅ | green |
   | failed | ❌ | red |
 
+- **U5c Picking tasks.** Tasks are picked in the grid as issues are (U3): a click on a row picks only
+  it, Ctrl/⌘-click picks or drops one, Shift-click picks the shown rows from the last clicked one,
+  Ctrl+Shift-click adds them; a click on a link or button in a row is not a pick. Above the grid,
+  "<n> picked" offers *Retry*, *Remove*, *Resume* and *Cancel* for every picked task that allows it
+  (with its count; *Remove* and *Cancel* ask first), and *Clear*.
 - **U5a Parallel workers.** The header shows how many tasks run at once (`--parallel`, default 3) in
   a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
   supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
