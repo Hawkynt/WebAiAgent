@@ -255,3 +255,31 @@ def test_a_parallel_number_out_of_range_is_refused_U5a(n: int) -> None:
     with pytest.raises(ValueError, match="1 to 50"):
         ui.set_parallel(n)
     assert posted == []
+
+
+def test_queued_tasks_are_removed_one_or_all_at_once_S3_5c() -> None:
+    q1 = Task(id="t1", repo="octo/widgets", created_at=0, issue=1)
+    q2 = Task(id="t2", repo="octo/widgets", created_at=0, issue=2)
+    run = Task(id="t3", repo="octo/widgets", created_at=0, issue=3, state=TaskState.WORKING,
+               session_url="https://c/3")  # fmt: skip
+    ui, store, posted = service(q1, q2, run)
+    ui.remove("t1")
+    posted.pop()()
+    assert ui.remove_queued() == 1
+    posted.pop()()
+    assert [t.id for t in store.all()] == ["t3"]
+    with pytest.raises(ValueError):
+        ui.remove("t3")
+
+
+def test_the_schedule_is_shown_set_and_checked_U5b() -> None:
+    from tests.application.fakes import MemorySettings
+
+    ui, _, _ = service()
+    ui.settings = MemorySettings()
+    ui.set_schedule({"start": "22:00", "end": "06:00", "days": [0, 1, 2, 3, 4]})
+    state = ui.state()
+    assert state["schedule"] == {"start": "22:00", "end": "06:00", "days": [0, 1, 2, 3, 4]}
+    assert state["schedule_text"] == "22:00-06:00 Mon-Fri"
+    with pytest.raises(ValueError):
+        ui.set_schedule({"start": "nope", "end": "06:00", "days": []})

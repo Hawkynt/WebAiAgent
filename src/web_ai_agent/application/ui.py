@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
-from typing import Any
+from datetime import datetime
+from typing import Any, Protocol
 
+from ..domain.schedule import Schedule
 from ..domain.task import Task, TaskState, parse_repo
 from ..domain.transcript import to_json
 from ..domain.view import STATE_LOOK, task_row
 from ..ports import GitHub, Repos, Store, Transcripts
 from . import control
 from .tasks import TaskFactory, WorkOptions
+
+
+class SettingsStore(Protocol):
+    def schedule(self) -> Schedule: ...
+
+    def save_schedule(self, schedule: Schedule) -> None: ...
 
 
 class UiService:
@@ -26,7 +35,9 @@ class UiService:
         transcripts: Transcripts | None = None,
         projects: Callable[[str | None], list[str]] | None = None,
         on_parallel: Callable[[int], None] | None = None,
+        settings: SettingsStore | None = None,
     ) -> None:
+        self.settings = settings  # U5b
         self.on_parallel = on_parallel or (lambda _n: None)  # U5a, run on the supervisor's thread
         self.transcripts = transcripts
         self.list_projects = projects or (lambda _browser: [])
@@ -48,8 +59,41 @@ class UiService:
             "now": now,
             "repos": self.repos.all(),
             "tasks": [self._row(t, now) for t in tasks],
+            **self._schedule(now),
             **self.info(),
         }
+
+    def _schedule(self, now: float) -> dict[str, Any]:
+        if self.settings is None:
+            return {}
+        s = self.settings.schedule()
+        local = datetime.fromtimestamp(now)
+        open_now = s.allows(local.weekday(), local.hour * 60 + local.minute)
+        return {"schedule": s.to_dict(), "schedule_text": s.describe(), "schedule_open": open_now}
+
+    def set_schedule(self, data: dict[str, Any]) -> None:
+        """U5b: read by the supervisor on its next tick."""
+        if self.settings is None:
+            raise ValueError("this page has no schedule")
+        self.settings.save_schedule(Schedule.from_dict(data))
+
+    def remove(self, task_id: str) -> None:
+        t = self.store.load(task_id)
+        if not t.removable:
+            raise ValueError(f"{t.id} opened a chat or is not waiting ({t.state.value}): cancel it")
+        self.post(lambda: control.remove(self.store, task_id))
+
+    def remove_queued(self) -> int:
+        """S3.5c: every task that never opened a chat; how many."""
+        ids = [t.id for t in self.store.all() if t.removable]
+
+        def change() -> None:
+            for i in ids:
+                with contextlib.suppress(KeyError, ValueError):
+                    control.remove(self.store, i)
+
+        self.post(change)
+        return len(ids)
 
     def _row(self, t: Task, now: float) -> dict[str, Any]:
         row = task_row(t, now)

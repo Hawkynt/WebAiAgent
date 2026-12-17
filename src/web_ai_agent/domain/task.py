@@ -116,6 +116,7 @@ class Task:
     recoveries: int = 0
     nudges: int = 0
     full_chats: int = 0  # S5.14
+    loading_waits: int = 0  # S5.11a
     reviews: int = 0
     backoff_until: float | None = None
     parked_until: float | None = None  # S5.13: no tab until then
@@ -153,6 +154,16 @@ class Task:
             state=state,
             reason=reason,
             history=(*self.history, Event(now, state.value, reason)),
+        )
+
+    @property
+    def removable(self) -> bool:
+        """S3.5c: it never opened a chat."""
+        before = (TaskState.QUEUED, TaskState.OPENING)
+        if self.session_url is not None:
+            return False
+        return self.state is TaskState.QUEUED or (
+            self.state is TaskState.PAUSED and self.paused_from in before
         )
 
     def continued(self, now: float, why: str) -> Task:

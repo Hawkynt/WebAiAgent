@@ -7,7 +7,9 @@ import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
+from ..domain.schedule import Schedule
 from ..domain.task import Task, parse_repo
 from ..domain.transcript import Entry, from_json, to_json
 
@@ -40,6 +42,10 @@ class FileStore:
             with contextlib.suppress(ValueError, KeyError, TypeError):
                 tasks.append(Task.from_dict(json.loads(path.read_text(encoding="utf-8"))))
         yield from sorted(tasks, key=lambda t: t.created_at)
+
+    def delete(self, task_id: str) -> None:
+        """S3.5c."""
+        (self.root / f"{task_id}.json").unlink(missing_ok=True)
 
 
 class TranscriptStore:
@@ -125,3 +131,30 @@ class RepoList:
 
     def remove(self, repo: str) -> None:
         self._write([r for r in self.all() if r != repo])
+
+
+class Settings:
+    """The owner's settings the page changes (SPEC §9 U5b), in `<state dir>/settings.json`."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "settings.json"
+
+    def _read(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def schedule(self) -> Schedule:
+        try:
+            return Schedule.from_dict(self._read().get("schedule") or {})
+        except (ValueError, TypeError):
+            return Schedule()
+
+    def save_schedule(self, schedule: Schedule) -> None:
+        data = {**self._read(), "schedule": schedule.to_dict()}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)

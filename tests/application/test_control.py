@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from tests.application.fakes import MemoryStore
+from web_ai_agent.application import control
 from web_ai_agent.application.control import answer, cancel, resume, retry
 from web_ai_agent.domain.task import Task, TaskState
 
@@ -75,3 +76,18 @@ def test_a_failed_task_is_retried_as_a_fresh_attempt_keeping_its_pr_S3_5a() -> N
 def test_only_a_failed_task_can_be_retried_S3_5a(state: TaskState) -> None:
     with pytest.raises(ValueError, match="not failed"):
         retry(store_with(replace(T, state=state)), "t1", 5.0)
+
+
+def test_a_queued_task_is_removed_S3_5c() -> None:
+    store = MemoryStore()
+    store.save(Task(id="t1", repo="octo/widgets", created_at=0, issue=1))
+    control.remove(store, "t1")
+    assert [t.id for t in store.all()] == []
+
+
+def test_a_task_that_opened_a_chat_is_not_removed_S3_5c() -> None:
+    store = MemoryStore()
+    t = Task(id="t1", repo="octo/widgets", created_at=0, issue=1, session_url="https://c/1")
+    store.save(t.moved(TaskState.WORKING, "work prompt sent", 1))
+    with pytest.raises(ValueError, match="opened a chat"):
+        control.remove(store, "t1")

@@ -150,9 +150,22 @@
   <span class="sub" id="supervisor"></span>
   <label class="sub" id="parallel-box" hidden title="How many tasks run at once. More starts queued tasks at once; fewer lets the running ones finish.">
     at once <input type="number" id="parallel" min="1" max="50" style="width:4em"></label>
+  <span class="sub" id="schedule-box" hidden title="When queued tasks may start (local time). To before from runs across midnight and belongs to the day it starts on; from = to is all day. Running tasks always finish.">
+    🕘 <span id="schedule-text"></span>
+    <button type="button" id="schedule-edit" style="width:auto;padding:2px 8px">edit</button></span>
   <div class="chips" id="counts"></div>
 </header>
 <div class="banner" id="banner" hidden></div>
+<dialog id="schedule-dialog">
+  <form method="dialog" style="display:grid;gap:10px;min-width:320px">
+    <h3 style="margin:0">When may queued tasks start?</h3>
+    <div class="row">from <input type="time" id="sch-start" style="width:auto"> to <input type="time" id="sch-end" style="width:auto"></div>
+    <div class="row" id="sch-days"></div>
+    <div class="muted small">From = to: all day. Running tasks always finish; a usage pause that ends outside the window still resumes its task.</div>
+    <div class="row"><button value="always" type="submit">Always</button><span class="grow"></span>
+      <button value="cancel" type="submit">Cancel</button><button value="save" class="primary" type="submit">Save</button></div>
+  </form>
+</dialog>
 <main>
   <section class="card">
     <h2>Repositories</h2>
@@ -219,6 +232,7 @@
 
   <section class="card wide">
     <h2><span class="grow">Tasks</span>
+      <button type="button" id="remove-queued" style="width:auto" title="Delete every task that has not opened a chat yet (queued, or paused before it began); their issues can be picked again">🗑 Remove queued</button>
       <select id="show" style="width:auto"><option value="all">all</option>
         <option value="active">in flight</option><option value="settled">settled</option></select></h2>
     <div class="scroll" style="max-height:none">
@@ -820,7 +834,7 @@ function renderGrid() {
           ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
       el("td", { class: "acts" }, t.actions.map((a) => el("button", {
         class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
-        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry" }[a]))));
+        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry", remove: "Remove" }[a]))));
   }));
   $("no-tasks").hidden = state.tasks.length > 0;
 }
@@ -871,10 +885,35 @@ async function act(t, action) {
     }
     if (action === "cancel" && !confirm("Cancel " + t.id + " (" + t.repo + " " + t.issue + ")? Its chat stays open.")) return;
     await api("/api/tasks/" + t.id + "/" + action, {});
-    toast({ cancel: "Cancelling…", retry: "Queued again as a fresh attempt." }[action] || "Resuming…", true);
+    toast({ cancel: "Cancelling…", retry: "Queued again as a fresh attempt.", remove: "Removed; its issue can be picked again." }[action] || "Resuming…", true);
     setTimeout(refresh, 400);
   } catch (err) { toast(err.message); }
 }
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+$("sch-days").replaceChildren(...DAYS.map((d, i) => el("label", {}, el("input", { type: "checkbox", value: String(i) }), " " + d)));
+$("schedule-edit").addEventListener("click", () => {
+  const s = state.schedule || { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
+  $("sch-start").value = s.start; $("sch-end").value = s.end;
+  for (const box of $("sch-days").querySelectorAll("input")) box.checked = s.days.includes(+box.value);
+  $("schedule-dialog").showModal();
+});
+$("schedule-dialog").addEventListener("close", async () => {
+  const how = $("schedule-dialog").returnValue;
+  if (how !== "save" && how !== "always") return;
+  const s = how === "always" ? { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] } : {
+    start: $("sch-start").value || "00:00", end: $("sch-end").value || "00:00",
+    days: [...$("sch-days").querySelectorAll("input:checked")].map((b) => +b.value) };
+  try { await api("/api/schedule", s); toast("Schedule saved.", true); refresh(); }
+  catch (err) { toast(err.message); }
+});
+$("remove-queued").addEventListener("click", async () => {
+  const n = state.tasks.filter((t) => t.actions.includes("remove")).length;
+  if (!n) { toast("No task waits to start."); return; }
+  if (!confirm("Remove " + n + " tasks that have not opened a chat yet? Their issues can be picked again.")) return;
+  try { const r = await api("/api/remove-queued", {}); toast(r.removed + " removed.", true); setTimeout(refresh, 400); }
+  catch (err) { toast(err.message); }
+});
 
 function renderHeader() {
   const counts = {};
@@ -884,6 +923,10 @@ function renderHeader() {
     return el("span", { class: "chip", style: "background:var(--s-" + t.colour + ")", title: counts[s] + " " + s }, t.emoji + " " + counts[s]);
   }));
   $("supervisor").textContent = state.supervisor || "";
+  $("schedule-box").hidden = !state.schedule;
+  if (state.schedule) {  // U5b
+    $("schedule-text").textContent = state.schedule_text + (state.schedule_open ? "" : " · waiting for the schedule");
+  }
   const par = $("parallel");
   $("parallel-box").hidden = state.parallel == null;
   if (state.parallel != null && document.activeElement !== par) par.value = state.parallel;

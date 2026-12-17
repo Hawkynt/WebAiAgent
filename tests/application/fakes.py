@@ -64,6 +64,9 @@ class MemoryStore:
     def all(self) -> Iterable[Task]:
         return sorted(self.tasks.values(), key=lambda t: t.created_at)
 
+    def delete(self, task_id: str) -> None:
+        del self.tasks[task_id]
+
 
 @dataclass
 class Session:
@@ -301,3 +304,16 @@ class MemoryRepos:
 
     def remove(self, repo: str) -> None:
         self.repos.discard(repo)
+
+
+class MemorySettings:
+    def __init__(self) -> None:
+        from web_ai_agent.domain.schedule import Schedule
+
+        self.saved = Schedule()
+
+    def schedule(self):  # type: ignore[no-untyped-def]
+        return self.saved
+
+    def save_schedule(self, schedule) -> None:  # type: ignore[no-untyped-def]
+        self.saved = schedule

@@ -17,6 +17,7 @@ from ..domain.prompt import (
     work_prompt,
 )
 from ..domain.review import check_counts, review
+from ..domain.schedule import Schedule
 from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
 from ..domain.transcript import Entry
@@ -61,7 +62,9 @@ class Supervisor:
         tick_seconds: float = TICK_SECONDS,
         transcripts: Transcripts | None = None,
         vary: Callable[[], int] | None = None,
+        schedule: Callable[[], Schedule] | None = None,
     ) -> None:
+        self.schedule = schedule or Schedule  # U5b: read every tick
         self.vary = vary or (lambda: random.randrange(1 << 16))  # S4: a follow-up's wording
         self.transcripts = transcripts or _NoTranscripts()
         self.store = store
@@ -118,8 +121,10 @@ class Supervisor:
                 self.log(f"a change from outside failed: {type(e).__name__}: {e}")
         tasks = self._tasks()
         running = sum(t.state.running for t in tasks)
+        local = datetime.fromtimestamp(self.clock.now())
+        may_start = self.schedule().allows(local.weekday(), local.hour * 60 + local.minute)
         for t in tasks:
-            if t.state is TaskState.QUEUED and running < self.parallel:
+            if t.state is TaskState.QUEUED and running < self.parallel and may_start:
                 self._save(t.moved(TaskState.OPENING, "started", self.clock.now()))
                 running += 1
         for before in self._tasks():

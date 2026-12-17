@@ -337,3 +337,20 @@ def test_a_continued_task_is_queued_as_a_fresh_attempt_keeping_its_pr_S5_14() ->
     assert c.state is TaskState.QUEUED and c.reason == "the chat is full"
     assert c.full_chats == 1 and c.pr == t.pr and c.cleanup == "delete"
     assert c.nudges == 0 and c.tab is None and c.session_url is None
+
+
+# S5.11a — a composer gone for good waits instead of failing at once
+
+
+def test_used_up_recoveries_without_a_composer_wait_and_start_again_S5_11a() -> None:
+    t = working(recoveries=L.max_recoveries, loading_since=T0)
+    t, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
+    assert d.act is Act.WAIT
+    assert t.backoff_until == T0 + L.send_grace + 1 + L.rate_pause
+    assert t.recoveries == 0 and t.loading_waits == 1
+
+
+def test_after_three_waits_without_a_composer_the_task_fails_S5_11a() -> None:
+    t = working(recoveries=L.max_recoveries, loading_since=T0, loading_waits=3)
+    _, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
+    assert d.act is Act.FAIL

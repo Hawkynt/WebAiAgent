@@ -618,3 +618,22 @@ def test_after_a_pause_a_closed_issue_ends_the_task_S3_5b() -> None:
     sup.run()
     t = store.load("t000012")
     assert t.state is TaskState.DONE and t.reason == "skipped: the issue is closed on GitHub"
+
+
+def test_outside_the_schedule_no_queued_task_starts_U5b() -> None:
+    from datetime import datetime
+
+    from web_ai_agent.domain.schedule import Schedule
+
+    chat = FakeChat(always_pr)
+    sup, store, clock = make(chat, None, 3, task(12))
+    hour = datetime.fromtimestamp(clock.now()).hour
+    sup.schedule = lambda: Schedule(  # a one-hour window that is not now
+        start=f"{(hour + 2) % 24:02d}:00", end=f"{(hour + 3) % 24:02d}:00"
+    )
+    sup.tick()
+    assert store.load("t000012").state is TaskState.QUEUED
+    assert not chat.events
+    sup.schedule = lambda: Schedule()
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE

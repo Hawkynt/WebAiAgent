@@ -130,6 +130,8 @@ class Store(Protocol):
 
     def all(self) -> Iterable[Task]: ...
 
+    def delete(self, task_id: str) -> None: ...
+
 
 class Transcripts(Protocol):
     """Copies of conversations (S3.3d)."""

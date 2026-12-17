@@ -16,7 +16,7 @@ from . import __version__
 from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
-from .adapters.store import FileStore, Lock, TranscriptStore
+from .adapters.store import FileStore, Lock, Settings, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
 from .application.tasks import TaskFactory, WorkOptions
@@ -228,6 +228,7 @@ def _supervise(
         RealClock(),
         parallel=args.parallel,
         transcripts=TranscriptStore(args.state_dir),
+        schedule=Settings(args.state_dir).schedule,  # U5b
     )
     server = None
     if not getattr(args, "no_ui", True):
@@ -338,6 +339,7 @@ def _page(
         transcripts=TranscriptStore(root),
         projects=_projects(bridge_port),
         on_parallel=on_parallel,
+        settings=Settings(root),
     )
     try:
         server = make_server(service, port)
@@ -412,6 +414,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 RealClock(),
                 parallel=args.parallel,
                 transcripts=TranscriptStore(root),
+                schedule=Settings(root).schedule,  # U5b
             )
             holder["s"] = sup
             try:
@@ -439,6 +442,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             transcripts=TranscriptStore(root),
             projects=_projects(args.bridge_port),
             on_parallel=set_parallel,
+            settings=Settings(root),
         )
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
     try:

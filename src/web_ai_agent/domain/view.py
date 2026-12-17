@@ -65,7 +65,7 @@ def actions(task: Task) -> list[str]:
     if task.state.settled:
         return []
     first = {TaskState.NEEDS_INPUT: ["answer"], TaskState.PAUSED: ["resume"]}.get(task.state, [])
-    return [*first, "cancel"]
+    return [*first, "remove" if task.removable else "cancel"]  # S3.5c
 
 
 def task_row(task: Task, now: float) -> dict[str, Any]:

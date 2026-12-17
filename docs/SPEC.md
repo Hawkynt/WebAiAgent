@@ -79,6 +79,9 @@ owner has that browser's port switched on.
   with the same reason; with comments added since the task started, the nudge first asks the chat
   to read those new comments. The chat always reads the issue and all its comments when it starts
   (§4.1), so a task started later sees what was added in between.
+- **S3.5c Remove.** **Given** a task that never opened a chat — `queued`, or `paused` before it
+  opened one — **when** the owner removes it (*Remove* in the task grid, or *Remove queued* for all
+  of them at once), **then** it is deleted: it leaves the task list and its issue can be picked again.
 - **S3.5a Retry.** **Given** a `failed` task, **when** the owner retries it (*Retry* in the task grid,
   `webaiagent retry`), **then** it goes back to `queued` as a fresh attempt: a new chat, no tab, and
   recoveries, nudges, reviews, findings, question and explanation start anew; repository, issue and
@@ -266,7 +269,11 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   the time the picker's menu names ("You're out of usage until 12:37 PM."; every model but the
   selected one is then `data-disabled`), else for 30 min.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
-  reloaded; this counts as a recovery (S5.7).
+  reloaded; this counts as a recovery (S5.7). **Given** the recoveries are used up and the page still
+  shows no composer, **then** the task is not failed at once: it waits `ratePauseMinutes` (30) and
+  starts its recoveries again; only after the third such wait does it fail. A composer gone for good
+  is mostly the provider's doing (on 2026-12-17 ten chats lost theirs at the same minute when usage
+  ran out), not the task's.
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is
   reloaded once; still generating after another 10 min counts as `error`.
 - **S5.13 Parking.** **Given** a task that parks (S3.3f) **and** its answer has been `generating` for
@@ -566,6 +573,13 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
   supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
   and queued ones wait until fewer than the new number run. The number holds until the process ends.
+- **U5b Schedule.** The header has a **schedule**: a daily window, from and to (time pickers, local
+  time; *to* before *from* runs across midnight and belongs to the day it starts on), and a checkbox
+  per weekday. **Given** the time is outside it, **then** no queued task starts ("waiting for the
+  schedule" in the header); tasks already running go on until they settle, and a pause that ends
+  outside it still resumes its task. From = to means all day; every day checked and all day is
+  always. It is kept in `<state dir>/settings.json` and read by the supervisor on every tick, so a
+  change applies at once and survives a restart.
 - **U6 Safety.** The page and its API answer only on the loopback interface and only to a `Host` of
   `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
   must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.

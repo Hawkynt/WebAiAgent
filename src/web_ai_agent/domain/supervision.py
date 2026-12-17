@@ -162,7 +162,17 @@ def _loading(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Ta
     if now - task.loading_since <= limits.send_grace:
         return task, Decision(Act.WAIT, "page loading")
     if task.recoveries >= limits.max_recoveries:
-        return task, Decision(Act.FAIL, o.detail or "the chat page never showed its composer")
+        if task.loading_waits >= 3:
+            return task, Decision(Act.FAIL, o.detail or "the chat page never showed its composer")
+        task = replace(  # S5.11a: mostly the provider's doing; wait, then recover again
+            task,
+            loading_since=None,
+            recoveries=0,
+            loading_waits=task.loading_waits + 1,
+            backoff_until=now + limits.rate_pause,
+        )
+        why = o.detail or "the chat page shows no composer"
+        return task, Decision(Act.WAIT, f"{why}; tried again in {limits.rate_pause / 60:.0f} min")
     task = replace(task, loading_since=None, recoveries=task.recoveries + 1)
     return task, Decision(Act.RELOAD, o.detail or "the chat page shows no composer")
 

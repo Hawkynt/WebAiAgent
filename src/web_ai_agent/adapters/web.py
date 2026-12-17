@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 HEADER = "X-WebAiAgent"
-_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume|retry)$")
+_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume|retry|remove)$")
 _TRANSCRIPT = re.compile(r"^/api/tasks/(t[0-9a-f]+)/transcript$")
 
 
@@ -35,6 +35,12 @@ class UiPort(Protocol):
     def retry(self, task_id: str) -> None: ...
 
     def set_parallel(self, n: int) -> None: ...
+
+    def set_schedule(self, data: dict[str, Any]) -> None: ...
+
+    def remove(self, task_id: str) -> None: ...
+
+    def remove_queued(self) -> int: ...
 
     def repo_counts(self) -> dict[str, int | None]: ...
 
@@ -172,6 +178,11 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                 if path == "/api/parallel":
                     service.set_parallel(int(body.get("parallel", 0)))
                     return {"ok": True}
+                if path == "/api/schedule":  # U5b
+                    service.set_schedule(body)
+                    return {"ok": True}
+                if path == "/api/remove-queued":  # S3.5c
+                    return {"removed": service.remove_queued()}
                 if path == "/api/work":
                     return service.work(
                         list(body.get("items") or []), dict(body.get("options") or {})
@@ -186,6 +197,8 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     service.cancel(task_id)
                 elif action == "retry":
                     service.retry(task_id)
+                elif action == "remove":
+                    service.remove(task_id)
                 else:
                     service.resume(task_id, str(body.get("browser") or "") or None)
                 return {"ok": True}

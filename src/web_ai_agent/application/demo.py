@@ -9,6 +9,7 @@ from typing import Any
 
 from ..domain.issue import IssueNow, IssueSummary
 from ..domain.review import PullRequestFacts
+from ..domain.schedule import Schedule
 from ..domain.task import Event, Task, TaskState
 from ..domain.transcript import Block, Entry, Kind, Role
 from .tasks import TaskFactory
@@ -107,6 +108,17 @@ class _Transcripts:
         return task_id == "t0000a1"
 
 
+class _Settings:
+    def __init__(self) -> None:
+        self.saved = Schedule(start="22:00", end="06:00", days=frozenset(range(5)))
+
+    def schedule(self) -> Schedule:
+        return self.saved
+
+    def save_schedule(self, schedule: Schedule) -> None:
+        self.saved = schedule
+
+
 class _Store:
     def __init__(self) -> None:
         self.tasks: dict[str, Task] = {}
@@ -118,6 +130,9 @@ class _Store:
         if task_id not in self.tasks:
             raise FileNotFoundError(f"no task {task_id}")
         return self.tasks[task_id]
+
+    def delete(self, task_id: str) -> None:
+        self.tasks.pop(task_id, None)
 
     def all(self) -> Iterable[Task]:
         return list(self.tasks.values())
@@ -300,4 +315,5 @@ def service(now: Callable[[], float]) -> UiService:
         transcripts=_Transcripts(),
         projects=lambda _browser: ["GitHub", "Widgets", "Work"],
         on_parallel=set_parallel,
+        settings=_Settings(),
     )
