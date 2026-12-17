@@ -36,6 +36,14 @@ class ChatError(Exception):
     """The chat page did not do what was expected (a selector missed, a control never appeared)."""
 
 
+class UsageLimited(ChatError):
+    """The provider's usage limit stops a new chat (S5.10), until the time given if known."""
+
+    def __init__(self, message: str, until: float | None = None) -> None:
+        super().__init__(message)
+        self.until = until
+
+
 class Chat(Protocol):
     """One provider in one browser (SPEC §6)."""
 

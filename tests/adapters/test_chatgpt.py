@@ -9,7 +9,7 @@ import pytest
 
 from web_ai_agent.adapters.chatgpt import SELECTORS, ChatGpt, answer_id
 from web_ai_agent.domain.supervision import Look
-from web_ai_agent.ports import BridgeUnreachable, ChatError, TabMissing
+from web_ai_agent.ports import BridgeUnreachable, ChatError, TabMissing, UsageLimited
 
 FORM = {
     "tag": "form",
@@ -219,7 +219,7 @@ class Picker(Script):
     """The model picker of chatgpt.com 2026-12-17: a 5-step slider and a model list that starts
     with a section label and two spans; the menu may miss the first click."""
 
-    LEVELS = ("Instant", "Medium", "High", "Light", "Medium")
+    LEVELS: tuple[str, ...] = ("Instant", "Medium", "High", "Light", "Medium")
     LIST = SELECTORS["model_items"]
 
     def __init__(
@@ -256,9 +256,10 @@ class Picker(Script):
             if not self.open:
                 raise ChatError(f"not found: {sel}")
             step = {"ArrowLeft": -1, "ArrowRight": 1}.get(args["key"], 0)
-            self.level = max(0, min(4, self.level + step))
+            self.level = max(0, min(len(self.LEVELS) - 1, self.level + step))
         if name == "text" and sel == SELECTORS["picker_status"]:
-            return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of 5."}
+            n = len(self.LEVELS)
+            return {"value": f"{self.LEVELS[self.level]}, {self.level + 1} of {n}."}
         if name == "outline" and sel == self.LIST:
             label = {"tag": "div", "attrs": ["data-menu-section-label=true"]}
             radio = {"tag": "div", "attrs": ["role=menuitemradio"]}
@@ -747,3 +748,27 @@ def test_a_menu_that_closes_while_stepping_is_opened_again_S6_4() -> None:
     picker = Picker(level=4, closes_after=1)
     ChatGpt(picker, sleep=lambda _s: None).choose(9, None, "high", "s")
     assert picker.level == 2
+
+
+def test_out_of_usage_in_place_of_the_composer_is_rate_limited_until_its_time_S5_10() -> None:
+    from datetime import datetime
+
+    text = (
+        "You\u2019re out of usage until 12:37 PM\nUpgrade or add credits for more now, or start a "
+        "new Instant chat until usage resets.\nNew chat\nUpgrade"
+    )
+    script = page(form=None, extra={("text", SELECTORS["usage_limit"]): {"value": text}})
+    morning = datetime(2026, 12, 17, 8, 6)
+    o = ChatGpt(script, now=lambda: morning).observe(9, "s")
+    assert o.look is Look.RATE_LIMITED
+    assert o.limit_until == datetime(2026, 12, 17, 12, 38).timestamp()  # a minute to spare
+    evening = datetime(2026, 12, 17, 13, 0)
+    o = ChatGpt(script, now=lambda: evening).observe(9, "s")
+    assert o.limit_until == datetime(2026, 12, 18, 12, 38).timestamp()  # the next 12:37 PM
+
+
+def test_only_instant_offered_for_another_level_is_the_usage_limit_S5_10() -> None:
+    picker = Picker(level=0)
+    picker.LEVELS = ("Instant",)
+    with pytest.raises(UsageLimited):
+        ChatGpt(picker, sleep=lambda _s: None).choose(9, None, "high", "s")

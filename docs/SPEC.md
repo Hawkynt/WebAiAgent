@@ -246,8 +246,15 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   to the bridge (its error `several browsers are connected`), **then** the task is `paused` with the
   reason "choose a browser"; it is not retried. Resuming it with a browser sets the task's browser
   and goes on.
-- **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task is `paused` for 30 min (or until the
-  time the provider names), then sends a nudge.
+- **S5.10 Rate limit.** **Given** `rate-limited`, **then** the task **and every other unsettled task
+  of that provider and browser, queued ones included,** are `paused` for 30 min (or until the time
+  the provider names, plus a minute); none is failed for it. When the time is up each goes back to
+  where it was: a `working` one sends a nudge, a queued or opening one is queued again, a
+  prompting one opens a new chat, the others return to their state. On chatgpt.com (2026-12-17)
+  the usage limit replaces the composer with "You're out of usage until 12:37 PM — Upgrade or add
+  credits for more now, or start a new Instant chat until usage resets." (the time is the next one
+  on the local clock); a new chat then offers only the `Instant` thinking level, so a task that
+  asks for another level and is offered nothing but `Instant` counts as `rate-limited` too.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
   reloaded; this counts as a recovery (S5.7).
 - **S5.11 Stuck.** **Given** `generating` for longer than `maxTurnMinutes` (90), **then** the tab is

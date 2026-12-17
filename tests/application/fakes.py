@@ -11,7 +11,13 @@ from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
 from web_ai_agent.domain.transcript import Block, Entry, Kind, Role
-from web_ai_agent.ports import ChatError, GitHubUnreachable, NoBrowserChosen, TabMissing
+from web_ai_agent.ports import (
+    ChatError,
+    GitHubUnreachable,
+    NoBrowserChosen,
+    TabMissing,
+    UsageLimited,
+)
 
 _WORD = {
     "pr-opened": "done",
@@ -85,6 +91,9 @@ class FakeChat:
         self.events: list[str] = []
         self.fail_remove = False
         self.no_browser = False
+        self.limited_until: float | None = None  # S5.10: out of usage until then
+        self.clock: Clock | None = None
+        self.choose_limited = False  # S5.10: a new chat offers only Instant
 
     # test controls
     def close_tab(self, tab: int) -> None:
@@ -110,6 +119,15 @@ class FakeChat:
 
     def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
         self.events.append(f"choose {tab} {model} {thinking}")
+        if self.choose_limited:
+            raise UsageLimited("thinking level high not offered (instant)")
+
+    def _limited(self) -> bool:
+        return (
+            self.limited_until is not None
+            and self.clock is not None
+            and self.clock.now() < self.limited_until
+        )
 
     def attach_connector(self, tab: int, say: str) -> None:
         if self.fail_attach:
@@ -132,6 +150,8 @@ class FakeChat:
             return Observation(Look.TAB_MISSING)
         if self.signed_out:
             return Observation(Look.LOGGED_OUT)
+        if self._limited():
+            return Observation(Look.RATE_LIMITED, limit_until=self.limited_until)
         s = self.tabs[tab]
         if s.full:
             return Observation(Look.FULL, url=s.url)

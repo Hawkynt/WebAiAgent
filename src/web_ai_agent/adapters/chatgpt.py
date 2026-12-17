@@ -11,16 +11,18 @@ import contextlib
 import re
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from ..domain.supervision import Look, Observation
 from ..domain.transcript import Block, Entry, Kind, Role, strip_code_chrome
-from ..ports import BridgeUnreachable, ChatError, TabMissing
+from ..ports import BridgeUnreachable, ChatError, TabMissing, UsageLimited
 
 NEW_CHAT_URL = "https://chatgpt.com/"
 
 SELECTORS = {
     "form": "form[data-chatgpt-composer]",
+    "usage_limit": "form[data-composer-placement]",  # S5.10: holds the limit in place of a composer
     "composer": "div.ProseMirror[data-composer-markdown], #prompt-textarea",
     "add_menu": 'button[data-composer-navigation-target="add-context"]',
     "github_item": '[data-mention-section-id="plugins"] '
@@ -69,6 +71,9 @@ _ERROR_TEXT = re.compile(
     re.IGNORECASE,
 )
 _REPLY_MARK = "ChatGPT said:"
+_OUT_OF_USAGE = re.compile(  # S5.10, chatgpt.com 2026-12-17
+    r"out of usage until\s+(\d{1,2}):(\d{2})\s*([AP]M)?", re.IGNORECASE
+)
 _FULL_TEXT = re.compile(  # S5.14, chatgpt.com 2026-12-16
     r"reached the maximum length for this conversation",
     re.IGNORECASE,
@@ -176,10 +181,12 @@ class ChatGpt:
         bridge: CommandRunner,
         new_chat_url: str = NEW_CHAT_URL,
         sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], datetime] = datetime.now,
     ) -> None:
         self.bridge = bridge
         self.new_chat_url = new_chat_url
         self.sleep = sleep
+        self.now = now
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -335,6 +342,8 @@ class ChatGpt:
             if now == seen:
                 break
             seen = now
+        if offered == ["instant"]:  # S5.10: out of usage, a new chat offers only Instant
+            raise UsageLimited(f"out of usage: thinking level {thinking} not offered (instant)")
         raise ChatError(f"thinking level {thinking} not offered ({', '.join(offered)})")
 
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
@@ -384,6 +393,11 @@ class ChatGpt:
         if form is None or not has_mark(form, COMPOSER_MARKS):
             if self._outline(tab, "signed_out", say, depth=1) is not None:
                 return Observation(Look.LOGGED_OUT, url=url)
+            limit = _OUT_OF_USAGE.search(self._text(tab, SELECTORS["usage_limit"], say))
+            if limit:
+                until = self._next(limit)
+                detail = f"out of usage until {limit.group(0).split('until', 1)[1].strip()}"
+                return Observation(Look.RATE_LIMITED, url=url, detail=detail, limit_until=until)
             return Observation(Look.LOADING, url=url, detail="composer not found")
         self._to_the_end(tab, say)
         turn = self._outline(tab, "last_turn", say, depth=1)
@@ -407,6 +421,17 @@ class ChatGpt:
             if can_retry or _ERROR_TEXT.search(tail):
                 return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
         return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+
+    def _next(self, m: re.Match[str]) -> float:
+        """The next time on the local clock the limit names, plus a minute to spare (S5.10)."""
+        hour, minute, half = int(m.group(1)), int(m.group(2)), (m.group(3) or "").upper()
+        if half:
+            hour = hour % 12 + (12 if half == "PM" else 0)
+        now = self.now()
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if at <= now:
+            at += timedelta(days=1)
+        return (at + timedelta(minutes=1)).timestamp()
 
     def _to_the_end(self, tab: int, say: str) -> None:
         """Scroll a tab to its newest turn: ChatGPT renders only the turns near the scroll position,

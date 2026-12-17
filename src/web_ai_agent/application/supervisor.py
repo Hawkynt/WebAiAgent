@@ -30,6 +30,7 @@ from ..ports import (
     Store,
     TabMissing,
     Transcripts,
+    UsageLimited,
 )
 
 TICK_SECONDS = 8.0
@@ -170,6 +171,12 @@ class Supervisor:
             return t
         try:
             return self._advance(t, now)
+        except UsageLimited as e:  # S5.10: a new chat could not get the wanted thinking
+            until = e.until or now + self.limits.rate_pause
+            self._pause_provider(t, str(e), now, until)
+            return replace(
+                t.moved(TaskState.PAUSED, str(e), now), paused_from=t.state, paused_until=until
+            )
         except NoBrowserChosen as e:
             reason = f"choose a browser: {e}"
             return replace(t.moved(TaskState.PAUSED, reason, now), paused_from=t.state)
@@ -223,8 +230,19 @@ class Supervisor:
                     "owner answered",
                 )
             case TaskState.PAUSED if t.paused_until is not None and now >= t.paused_until:
+                back = t.paused_from
                 t = replace(t, paused_until=None, paused_from=None)
-                return self._send_follow_up(t, nudge_message(self.vary()), now, "pause over")
+                match back:  # S5.10: each goes back to where it was
+                    case TaskState.WORKING:
+                        return self._send_follow_up(
+                            t, nudge_message(self.vary()), now, "pause over"
+                        )
+                    case TaskState.QUEUED | TaskState.OPENING | None:
+                        return replace(t.moved(TaskState.QUEUED, "pause over", now), recoveries=0)
+                    case TaskState.PROMPTING:
+                        return t.moved(TaskState.OPENING, "pause over", now)
+                    case _:
+                        return t.moved(back, "pause over", now)
         return t
 
     def _open(self, t: Task, now: float) -> Task:
@@ -377,7 +395,8 @@ class Supervisor:
             case Act.RELOAD:
                 chat.reload(tab, self._say(t, d.reason))
                 return t
-            case Act.PAUSE:
+            case Act.PAUSE:  # S5.10: the usage limit holds every task of that chat
+                self._pause_provider(t, d.reason, now, d.until)
                 return replace(
                     t.moved(TaskState.PAUSED, d.reason, now),
                     paused_from=t.state,
@@ -404,7 +423,9 @@ class Supervisor:
         except Exception:  # GitHub being away is no reason to stop nudging
             return None
 
-    def _pause_provider(self, origin: Task, reason: str, now: float) -> None:
+    def _pause_provider(
+        self, origin: Task, reason: str, now: float, until: float | None = None
+    ) -> None:
         for t in self.store.all():
             same = t.provider == origin.provider and t.browser == origin.browser
             if (
@@ -413,7 +434,8 @@ class Supervisor:
                 and not t.state.settled
                 and t.state is not TaskState.PAUSED
             ):
-                self._save(replace(t.moved(TaskState.PAUSED, reason, now), paused_from=t.state))
+                paused = t.moved(TaskState.PAUSED, reason, now)
+                self._save(replace(paused, paused_from=t.state, paused_until=until))
 
     def _review(self, t: Task, now: float) -> Task:
         pr = t.pr

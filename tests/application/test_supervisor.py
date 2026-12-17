@@ -521,3 +521,36 @@ def test_a_full_chat_is_copied_removed_and_the_pr_continued_in_a_new_chat_S5_14(
     assert f"close {tab1}" in chat.events
     prompts = [e for e in COPIES.copies["t000012"] if e.role.value == "prompt"]
     assert len(prompts) == 2  # the first chat's copy is kept ahead of the second's
+
+
+def test_a_usage_limit_pauses_every_task_of_that_chat_until_its_time_then_goes_on_S5_10() -> None:
+    chat = FakeChat(always_pr, generating_ticks=5)
+    sup, store, clock = make(chat, None, 2, task(12), task(13), task(14))
+    chat.clock = clock
+    for _ in range(3):
+        sup.tick()
+        clock.sleep(sup.tick_seconds)
+    until = clock.now() + 3600
+    chat.limited_until = until
+    sup.tick()
+    tasks = list(store.all())
+    assert all(t.state is TaskState.PAUSED and t.paused_until == until for t in tasks), [
+        (t.state, t.paused_until) for t in tasks
+    ]
+    assert {t.paused_from for t in tasks} >= {TaskState.QUEUED}  # the third had not started
+    sup.run()
+    assert all(t.state is TaskState.DONE for t in store.all()), [t.history for t in store.all()]
+    assert clock.now() >= until
+
+
+def test_a_new_chat_offering_only_instant_pauses_every_task_for_30_minutes_S5_10() -> None:
+    chat = FakeChat(always_pr)
+    sup, store, clock = make(chat, None, 1, task(12), task(13))
+    chat.choose_limited = True
+    sup.tick()
+    tasks = list(store.all())
+    assert all(t.state is TaskState.PAUSED for t in tasks), [t.reason for t in tasks]
+    assert all(t.paused_until == clock.now() + Limits().rate_pause for t in tasks)
+    chat.choose_limited = False
+    sup.run()
+    assert all(t.state is TaskState.DONE for t in store.all())
