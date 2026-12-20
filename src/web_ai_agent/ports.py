@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Protocol
 
 from .domain.issue import IssueNow, IssueSummary
@@ -177,3 +178,30 @@ class LocalTests(Protocol):
     def result(self, key: str, sha: str) -> TestRun | None:
         """The finished run, or `None` while it runs or has not begun."""
         ...
+
+
+@dataclass(frozen=True)
+class Delivered:
+    """S3.8: what a delivered patch left: the pull request, its branch and head commit."""
+
+    pr: str
+    branch: str
+    head: str
+
+
+class PatchRejected(Exception):
+    """S3.8: the patch did not apply on `ref` at commit `at`."""
+
+    def __init__(self, error: str, ref: str, at: str) -> None:
+        super().__init__(error)
+        self.error, self.ref, self.at = error, ref, at
+
+
+class SigningFailed(Exception):
+    """S3.8: a commit could not be signed; nothing was pushed."""
+
+
+class PatchDelivery(Protocol):
+    """S3.8: apply a chat's patch, sign, push the branch and open the draft pull request."""
+
+    def deliver(self, task: Task, patch: str, summary: str) -> Delivered: ...

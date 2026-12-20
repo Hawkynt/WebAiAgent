@@ -359,6 +359,7 @@
       <label>Tabs</label>
       <div><label title="Close a chat's tab while ChatGPT answers and look again every few minutes; ChatGPT keeps answering without it"><input type="checkbox" id="opt-park"> close tabs while it works</label></div>
       <label>Tests</label>
+      <div><label title="For a chat whose GitHub connector can only read: it sends the change as a git format-patch series, and WebAiAgent applies it, signs the commits as you, pushes the branch and opens the draft pull request"><input type="checkbox" id="opt-patch"> the chat sends a patch (its connector cannot push)</label></div>
       <div><label title="Clone each pull request here and run the test command its repository documents (AGENTS.md, CONTRIBUTING.md or README.md); failures go back into the chat. This runs the pull request's code on this machine."><input type="checkbox" id="opt-local"> run the tests here</label></div>
     </div></details>
     <button class="primary" id="work" disabled>▶ Work</button>
@@ -804,14 +805,14 @@ $("clear-basket").addEventListener("click", () => { basket = []; saveBasket(); r
 // U10: the folded options open by themselves when one of them is set.
 function openMoreOptions() {
   if ($("opt-project").value.trim() || $("opt-cleanup").value !== "keep" || $("opt-fork").checked
-      || $("opt-ready").checked || $("opt-park").checked || $("opt-local").checked) $("more-opts").open = true;
+      || $("opt-ready").checked || $("opt-park").checked || $("opt-local").checked || $("opt-patch").checked) $("more-opts").open = true;
 }
 function basketOptions() {
   return {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
     project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
-    local_tests: $("opt-local").checked,
+    local_tests: $("opt-local").checked, patch: $("opt-patch").checked,
   };
 }
 $("work").addEventListener("click", async () => {
@@ -870,6 +871,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
   $("opt-cleanup").value = o.cleanup || "keep";
   $("opt-park").checked = !!o.park;
   $("opt-local").checked = !!o.local_tests;
+  $("opt-patch").checked = !!o.patch;
   openMoreOptions();
 })();
 $("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));

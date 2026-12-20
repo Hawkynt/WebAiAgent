@@ -14,7 +14,7 @@ _PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.IGN
 _PR_SHORT = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 _KEY = re.compile(r"^([A-Za-z][\w-]*)\s*:\s?(.*)$")
 _STATUS_LINE = re.compile(
-    r"\bstatus\s*:\s*(done|opened|updated|question|stuck|failed|blocked|working)\b",
+    r"\bstatus\s*:\s*(done|opened|updated|question|stuck|failed|blocked|working|patch)\b",
     re.IGNORECASE,
 )
 _PR_CHIP = re.compile(r"(?:\b(?:PR|pull request)\s*)?#(\d+)\b", re.IGNORECASE)
@@ -27,6 +27,7 @@ class ReportStatus(StrEnum):
     NEEDS_INPUT = "needs-input"
     WORKING = "working"
     FAILED = "failed"
+    PATCH = "patch"  # S3.8: the change is in the answer, for WebAiAgent to deliver
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ _WORDS = {
     "failed": ReportStatus.FAILED,
     "blocked": ReportStatus.FAILED,
     "working": ReportStatus.WORKING,
+    "patch": ReportStatus.PATCH,
 }
 
 

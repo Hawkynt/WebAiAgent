@@ -176,8 +176,9 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
 - [x] **F2 Local verification** — `--local-tests` (the basket's "run the tests here"): the pull
   request's head commit is cloned under `~/tmp`, the test command its guides document runs in the
   background, failures go back into the chat. Opt-in: it runs the pull request's code.
-- [ ] **F3 Patch delivery** — for connectors that can only read: the chat returns a patch,
-  WebAiAgent applies it, commits signed as the owner, pushes and opens the pull request.
+- [x] **F3 Patch delivery** — `--patch` (the basket's "the chat sends a patch"): a chat that can only
+  read sends a `git format-patch` series; WebAiAgent applies it as you, signs, pushes the branch and
+  opens the draft pull request. Fixes come as new commits on top, never force-pushed.
 - [ ] **F4 Claude provider** — claude.ai with its GitHub integration, through patch delivery.
 - [ ] **F5 Gemini provider** — gemini.google.com, through patch delivery.
 - [x] **F6 Watch mode** — `webaiagent watch owner/repo --label L`, or 👁 beside a repository on the

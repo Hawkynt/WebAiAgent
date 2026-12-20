@@ -72,6 +72,7 @@ class Act(StrEnum):
     PAUSE = "pause"
     PAUSE_PROVIDER = "pause-provider"
     REVIEW = "review"
+    DELIVER = "deliver"  # S3.8: apply the answer's patch, push, open the pull request
     CONTINUE = "continue"  # S5.14: in a new chat
     ASK = "ask"
     FAIL = "fail"
@@ -222,6 +223,8 @@ def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[T
             case ReportStatus.PR_OPENED | ReportStatus.PR_UPDATED if report.pr:
                 task = replace(task, pr=report.pr, nudges=0)
                 return task, Decision(Act.REVIEW, f"{report.status.value}: {report.pr}")
+            case ReportStatus.PATCH if task.patch:
+                return replace(task, nudges=0), Decision(Act.DELIVER, report.summary or "patch")
             case ReportStatus.NEEDS_INPUT:
                 q = report.question or "the chat asks for input without saying what"
                 return replace(task, question=q, nudges=0), Decision(Act.ASK, q)
