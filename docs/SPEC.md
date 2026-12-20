@@ -614,9 +614,17 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
   must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.
 - **U7 Demo.** `webaiagent ui --demo` serves the page on fixed, invented data (repositories, issues,
-  a task in every state) without a supervisor, the bridge or GitHub; the screenshots are taken from it,
-  headless (`firefox --headless --screenshot`). In the demo only, `?scene=basket` fills the basket
-  , `?scene=answer` opens a task's question and `?scene=conversation` a copied conversation.
+  a task in every state) without a supervisor, the bridge or GitHub. In the demo only, `?scene=basket`
+  fills the basket, `?scene=answer` opens a task's question, `?scene=conversation` a copied
+  conversation, `?scene=schedule` the schedule's clock and `?scene=menu` the context menu of two
+  picked tasks.
+- **U7a Screenshots.** The README's screenshots are taken from the demo:
+  `webaiagent ui --demo --screenshots <dir>` writes `main`, `basket`, `answer`, `dark`,
+  `conversation`, `schedule` and `menu` (`.png`) with headless Chromium through Playwright, a dev
+  dependency only. The page's clock and the demo's are frozen at one moment, so an unchanged page gives
+  the same image. The *Generate* workflow takes them on every push to a working branch and commits
+  the changed images back onto it through the contents API, so GitHub signs those commits; the
+  README shows exactly the captured images.
 - **U8 Changes go through the supervisor.** What the page changes on a task (an answer, a cancel, a
   resume, with a browser for a task paused by S5.9a) is handed to the supervisor's own thread, so it never races the supervisor's writes.
   A handed-over change takes effect at once: it wakes a supervisor waiting between ticks, and one in

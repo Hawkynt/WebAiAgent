@@ -1148,6 +1148,15 @@ function scene(name) {
   } else if (name === "conversation") {
     const t = state.tasks.find((x) => x.transcript);
     if (t) showTalk(t);
+  } else if (name === "schedule") {
+    $("schedule-edit").click();
+  } else if (name === "menu") {
+    const picked = ["failed", "working"].map((k) => state.tasks.find((x) => x.state === k)).filter(Boolean);
+    picked.forEach((x) => selTasks.add(x.id));
+    renderGrid();
+    const row = document.querySelector("#grid tbody tr.sel");
+    const at = row ? row.getBoundingClientRect() : { left: 400, top: 400 };
+    if (picked.length) taskMenu(picked[0], { preventDefault() {}, clientX: at.left + 260, clientY: at.top + 12 });
   }
 }
 

@@ -153,6 +153,11 @@ def parser() -> argparse.ArgumentParser:
     ui.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
     ui.add_argument("--open", action="store_true", help=argparse.SUPPRESS)  # the default now
     ui.add_argument("--demo", action="store_true", help="invented data; nothing is sent")
+    ui.add_argument(
+        "--screenshots",
+        metavar="DIR",
+        help="with --demo: write the README's screenshots into DIR and stop (needs Playwright)",
+    )
 
     doctor = sub.add_parser("doctor", help="check the bridge, the browsers and gh")
     doctor.add_argument("--port", type=int, default=8765)
@@ -443,6 +448,13 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 holder.pop("s", None)
                 lock.release()
 
+    if args.demo and args.screenshots:  # U7a
+        from .adapters import screenshots
+
+        frozen = demo.service(lambda: screenshots.CLOCK)
+        for path in screenshots.capture(lambda: make_server(frozen, 0), Path(args.screenshots)):
+            print(path)
+        return EXIT_OK
     if args.demo:
         service = demo.service(time.time)
     else:

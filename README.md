@@ -126,7 +126,7 @@ webaiagent resume
 
 ## 🖼️ Screenshots
 
-Taken from `webaiagent ui --demo`.
+Taken from `webaiagent ui --demo` and refreshed by CI on every push (`--screenshots`).
 
 | | |
 | --- | --- |
@@ -134,6 +134,8 @@ Taken from `webaiagent ui --demo`.
 | **Basket** — issues already in flight or with an open pull request are marked and cannot be picked twice. | **Answer** — a question from the chat, answered in place; the supervisor sends it into the same chat. |
 | ![The page in the dark theme](screenshots/dark.png) | ![A copied conversation with code and a diagram](screenshots/conversation.png) |
 | **Dark theme** — follows the system setting. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
+| ![The schedule's 24-hour clock with the window 22:00 to 06:00 shaded](screenshots/schedule.png) | ![The context menu of two picked tasks](screenshots/menu.png) |
+| **Schedule** — when queued tasks may start, picked on a 24-hour clock, with weekdays. | **Context menu** — a right-click on picked tasks: Retry, Resume, Remove, Cancel. |
 
 ## 🔄 How a task runs
 

@@ -28,6 +28,7 @@ dev = [
   "ruff>=0.6",
   "mypy>=1.11",
   "build>=1.2",
+  "playwright>=1.46",  # the README's screenshots (SPEC §9 U7a)
 ]
 
 [project.scripts]
