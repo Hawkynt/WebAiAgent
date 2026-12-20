@@ -3,7 +3,16 @@
 import json
 from collections.abc import Sequence
 
-from web_ai_agent.adapters.github import GhCli, check_state, facts_from, referenced_issues
+import pytest
+
+from web_ai_agent.adapters.github import (
+    GhCli,
+    check_state,
+    facts_from,
+    raise_for,
+    referenced_issues,
+)
+from web_ai_agent.ports import GitHubError, GitHubUnreachable
 
 URL = "https://github.com/octo/widgets/pull/3"
 VIEW = {
@@ -131,3 +140,109 @@ def test_issues_carry_labels_and_whether_a_pull_request_references_them() -> Non
     )
     issues = GhCli(gh).issue_summaries("octo/widgets")
     assert [(i.number, i.labels, i.has_pr) for i in issues] == [(5, (), True), (9, ("bug",), False)]
+
+
+def test_issues_carry_label_colours_their_text_and_milestone_U2() -> None:
+    gh = Gh(
+        {
+            "issue list": [
+                {
+                    "number": 3,
+                    "title": "t",
+                    "labels": [{"name": "bug", "color": "d73a4a"}],
+                    "body": "the whole text",
+                    "milestone": {"title": "v1", "dueOn": "2027-01-31T00:00:00Z"},
+                },
+                {"number": 4, "title": "u", "labels": [], "body": None, "milestone": None},
+            ],
+            "pr list": [],
+        }
+    )
+    a, b = GhCli(gh).issue_summaries("octo/widgets")
+    assert (a.labels, a.label_colors, a.body, a.milestone) == (
+        ("bug",),
+        ("d73a4a",),
+        "the whole text",
+        "v1",
+    )
+    assert a.milestone_due == "2027-01-31T00:00:00Z"
+    assert (b.body, b.milestone, b.milestone_due) == ("", "", "")
+
+
+def test_repository_names_for_suggestions_U1() -> None:
+    gh = Gh({"repo list octo": [{"nameWithOwner": "octo/a"}, {"nameWithOwner": "octo/b"}]})
+    assert GhCli(gh).repo_names("octo") == ["octo/a", "octo/b"]
+    gh = Gh({"repo list --limit": [{"nameWithOwner": "me/x"}]})
+    assert GhCli(gh).repo_names() == ["me/x"]
+
+
+def test_the_open_issue_count_comes_from_graphql_U1() -> None:
+    gh = Gh({"api graphql": {"data": {"repository": {"issues": {"totalCount": 42}}}}})
+    assert GhCli(gh).open_issue_count("octo/widgets") == 42
+    assert any("owner=octo" in c for c in gh.calls[0])
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        'Get "https://api.github.com/repos/o/r/pulls/4/commits": net/http: TLS handshake timeout',
+        "error connecting to api.github.com: dial tcp: lookup api.github.com: no such host",
+        "read tcp 10.0.0.2:5->140.82.1.1:443: read: connection reset by peer",
+        "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+        "context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
+    ],
+)
+def test_gh_failing_on_the_network_is_github_unreachable_S5_8(stderr: str) -> None:
+    with pytest.raises(GitHubUnreachable):
+        raise_for("api repos/o/r", 1, stderr)
+
+
+def test_any_other_gh_failure_is_a_github_error_S5_8() -> None:
+    with pytest.raises(GitHubError, match="GraphQL: Could not resolve to a Repository") as e:
+        raise_for("api graphql", 1, "GraphQL: Could not resolve to a Repository")
+    assert not isinstance(e.value, GitHubUnreachable)
+
+
+def test_a_gh_call_that_hangs_is_stopped_and_counts_as_github_away_S5_8(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from web_ai_agent.adapters import github
+
+    seen: dict[str, object] = {}
+
+    def hang(*args: object, **kw: object) -> object:
+        seen.update(kw)
+        raise subprocess.TimeoutExpired("gh", kw.get("timeout") or 0)
+
+    monkeypatch.setattr(github.subprocess, "run", hang)
+    with pytest.raises(GitHubUnreachable, match="did not answer"):
+        github.run_gh(["pr", "view", "1"])
+    assert seen["timeout"] == 120
+
+
+def test_all_open_issues_and_pull_requests_are_asked_for_not_a_first_few_U2() -> None:
+    gh = Gh({"issue list": [], "pr list": []})
+    GhCli(gh).issue_summaries("octo/widgets")
+    for call in gh.calls:
+        assert int(call[call.index("--limit") + 1]) >= 10_000, call
+
+
+def test_an_issue_now_is_its_state_comment_times_and_the_open_prs_naming_it_S3_5b() -> None:
+    gh = Gh(
+        {
+            "issue view 12": {
+                "state": "OPEN",
+                "comments": [{"createdAt": "2026-12-17T07:52:03Z"}],
+            },
+            "pr list": [
+                {"url": "u1", "body": "Closes #12", "closingIssuesReferences": []},
+                {"url": "u2", "body": "", "closingIssuesReferences": [{"number": 12}]},
+                {"url": "u3", "body": "Closes #13", "closingIssuesReferences": []},
+            ],
+        }
+    )
+    now = GhCli(gh).issue_now("octo/widgets", 12)
+    assert now.open and now.prs == ("u1", "u2")
+    assert now.comments_since("2026-12-17T00:00:00Z") == 1

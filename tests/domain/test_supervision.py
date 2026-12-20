@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from web_ai_agent.domain.report import BEGIN, END
 from web_ai_agent.domain.supervision import Act, Limits, Look, Observation, after_answer, decide
 from web_ai_agent.domain.task import Task, TaskState
@@ -195,6 +197,34 @@ def test_no_report_nudges_until_the_limit_then_asks() -> None:
     assert "stopped without a result" in (t.question or "")
 
 
+def test_a_working_report_with_a_pr_is_reviewed_once_the_nudges_are_used_up_S5_12a() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    answer = report(f'{{"status": "working", "pr": "{pr}", "summary": "blocked by the spec"}}')
+    t, d = after_answer(working(), answer, L, T0)
+    assert d.act is Act.NUDGE
+    t, d = after_answer(working(nudges=L.max_nudges), answer, L, T0)
+    assert d.act is Act.REVIEW
+    assert t.pr == pr
+    assert any("stopped short: blocked by the spec" in n for n in t.notes)
+
+
+def test_a_pr_named_in_an_earlier_working_report_is_reviewed_when_the_chat_stalls_S5_12a() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(working(), report(f'{{"status": "working", "pr": "{pr}"}}'), L, T0)
+    assert (d.act, t.pr) == (Act.NUDGE, pr)
+    t, d = after_answer(replace(t, nudges=L.max_nudges), "I'll check CI first.", L, T0)
+    assert d.act is Act.REVIEW
+    assert any(n.startswith("stopped short") for n in t.notes)
+
+
+def test_a_failed_report_keeps_the_pull_request_it_left_behind_S5_12() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(
+        working(), report(f'{{"status": "failed", "pr": "{pr}", "reason": "no spec"}}'), L, T0
+    )
+    assert (d.act, d.reason, t.pr) == (Act.FAIL, "no spec", pr)
+
+
 def test_a_pr_report_without_a_url_nudges() -> None:
     _t, d = after_answer(working(), report("status: pr-opened"), L, T0)
     assert d.act is Act.NUDGE
@@ -215,3 +245,112 @@ def test_loading_waits_then_reloads_when_it_lasts_too_long() -> None:
     t, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
     assert d.act is Act.RELOAD
     assert t.recoveries == 1
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "corrective commits compile successfully; Smoke tests still running.",
+        "CI still running; no new failures reported.",
+        "pending CI completion.",
+        "Both reported failures addressed; Release build passed, smoke tests pending.",
+    ],
+)
+def test_a_working_report_waiting_only_for_ci_is_reviewed_at_once_S5_12b(summary: str) -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    t, d = after_answer(working(), f"All pushed.\nStatus: working - {pr} - {summary}", L, T0)
+    assert (d.act, t.pr, t.nudges) == (Act.REVIEW, pr, 0)
+
+
+def test_a_working_report_with_work_left_is_still_nudged_S5_12b() -> None:
+    pr = "https://github.com/octo/widgets/pull/7"
+    answer = f"Status: working - {pr} - Remaining format variants and CI validation."
+    _, d = after_answer(working(), answer, L, T0)
+    assert d.act is Act.NUDGE
+
+
+def test_a_temporary_chat_address_is_not_taken_as_the_session_url_S5_6() -> None:
+    o = Observation(
+        Look.GENERATING, answer_id="a1", url="https://chatgpt.com/c/local-chatgpt%3A10a9"
+    )
+    t, _ = decide(working(), o, T0, L)
+    assert t.session_url is None
+    real = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t, _ = decide(t, Observation(Look.GENERATING, answer_id="a1", url=real), T0, L)
+    assert t.session_url == real
+
+
+def test_a_parking_task_closes_its_tab_once_the_answer_runs_S5_13() -> None:
+    url = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t = replace(working(), park=True, session_url=url)
+    o = Observation(Look.GENERATING, answer_id="a1", url=url)
+    t, d = decide(t, o, T0, L)
+    assert d.act is Act.WAIT
+    t, d = decide(t, o, T0 + L.park_after + 1, L)
+    assert d.act is Act.PARK
+    assert d.until == T0 + L.park_after + 1 + L.park_wait
+
+
+def test_a_task_that_does_not_park_keeps_its_tab_S5_13() -> None:
+    url = "https://chatgpt.com/c/6b202eb9-21fc-83ed-9760-17097ebb4373"
+    t = replace(working(), session_url=url, generating_since=T0)
+    _, d = decide(t, Observation(Look.GENERATING, answer_id="a1", url=url), T0 + 600, L)
+    assert d.act is Act.WAIT
+
+
+def test_each_used_recovery_doubles_the_wait_before_the_next_S5_5() -> None:
+    t = working(recoveries=2, seen_generating=True, idle_since=T0)
+    idle = Observation(Look.IDLE, answer_id="", url="https://chatgpt.com/c/x")
+    _, d = decide(t, idle, T0 + 4 * L.send_grace - 1, L)
+    assert d.act is Act.WAIT
+    _, d = decide(t, idle, T0 + 4 * L.send_grace + 1, L)
+    assert d.act is Act.NUDGE
+
+
+def test_an_unanswered_message_waits_longer_after_earlier_recoveries_S5_5() -> None:
+    t = working(recoveries=1)
+    idle = Observation(Look.IDLE, answer_id="", url="https://chatgpt.com/c/x")
+    _, d = decide(t, idle, T0 + L.send_grace + 1, L)
+    assert d.act is Act.WAIT
+    _, d = decide(t, idle, T0 + 2 * L.send_grace + 1, L)
+    assert d.act is Act.RESEND
+
+
+# S5.14 — full chat
+
+
+def test_a_full_chat_is_continued_in_a_new_one_S5_14() -> None:
+    _, d = decide(working(), obs(Look.FULL), T0, L)
+    assert d.act is Act.CONTINUE
+
+
+def test_after_max_full_chats_the_task_fails_S5_14() -> None:
+    t, d = decide(working(full_chats=L.max_full_chats), obs(Look.FULL), T0, L)
+    assert d.act is Act.FAIL
+    assert "full" in d.reason
+    assert t.explanation == d.reason  # a full chat is not asked why (S3.3e)
+
+
+def test_a_continued_task_is_queued_as_a_fresh_attempt_keeping_its_pr_S5_14() -> None:
+    t = working(pr="https://github.com/octo/widgets/pull/7", nudges=2, cleanup="delete")
+    c = t.continued(T0 + 5, "the chat is full")
+    assert c.state is TaskState.QUEUED and c.reason == "the chat is full"
+    assert c.full_chats == 1 and c.pr == t.pr and c.cleanup == "delete"
+    assert c.nudges == 0 and c.tab is None and c.session_url is None
+
+
+# S5.11a — a composer gone for good waits instead of failing at once
+
+
+def test_used_up_recoveries_without_a_composer_wait_and_start_again_S5_11a() -> None:
+    t = working(recoveries=L.max_recoveries, loading_since=T0)
+    t, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
+    assert d.act is Act.WAIT
+    assert t.backoff_until == T0 + L.send_grace + 1 + L.rate_pause
+    assert t.recoveries == 0 and t.loading_waits == 1
+
+
+def test_after_three_waits_without_a_composer_the_task_fails_S5_11a() -> None:
+    t = working(recoveries=L.max_recoveries, loading_since=T0, loading_waits=3)
+    _, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
+    assert d.act is Act.FAIL

@@ -11,7 +11,8 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 HEADER = "X-WebAiAgent"
-_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume)$")
+_TASK_ACTION = re.compile(r"^/api/tasks/(t[0-9a-f]+)/(answer|cancel|resume|retry|remove)$")
+_TRANSCRIPT = re.compile(r"^/api/tasks/(t[0-9a-f]+)/transcript$")
 
 
 class UiPort(Protocol):
@@ -29,7 +30,25 @@ class UiPort(Protocol):
 
     def cancel(self, task_id: str) -> None: ...
 
-    def resume(self, task_id: str) -> None: ...
+    def resume(self, task_id: str, browser: str | None = None) -> None: ...
+
+    def retry(self, task_id: str) -> None: ...
+
+    def set_parallel(self, n: int) -> None: ...
+
+    def set_schedule(self, data: dict[str, Any]) -> None: ...
+
+    def remove(self, task_id: str) -> None: ...
+
+    def remove_queued(self) -> int: ...
+
+    def repo_counts(self) -> dict[str, int | None]: ...
+
+    def repo_names(self, owner: str = "") -> list[str]: ...
+
+    def projects(self, browser: str | None) -> list[str]: ...
+
+    def transcript(self, task_id: str) -> dict[str, Any]: ...
 
 
 def page() -> str:
@@ -87,7 +106,9 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                 self.send_header(
                     "Content-Security-Policy",
                     "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                    "script-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                    # Mermaid is fetched only to draw a copied conversation's diagram (S3.3d).
+                    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                    "img-src 'self' data:; "
                     "frame-ancestors 'none'",
                 )
             self.end_headers()
@@ -122,6 +143,15 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     return service.state()
                 if url.path == "/api/issues":
                     return service.issues(query.get("repo", [""])[0])
+                if url.path == "/api/repo-counts":
+                    return service.repo_counts()
+                if url.path == "/api/repo-names":
+                    return service.repo_names(query.get("owner", [""])[0])
+                if url.path == "/api/projects":
+                    return service.projects(query.get("browser", [""])[0] or None)
+                m = _TRANSCRIPT.match(url.path)
+                if m:
+                    return service.transcript(m.group(1))
                 raise _NotFound
 
             self._run(act)
@@ -145,6 +175,14 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                 if path == "/api/repos/remove":
                     service.remove_repo(str(body.get("repo", "")))
                     return {"ok": True}
+                if path == "/api/parallel":
+                    service.set_parallel(int(body.get("parallel", 0)))
+                    return {"ok": True}
+                if path == "/api/schedule":  # U5b
+                    service.set_schedule(body)
+                    return {"ok": True}
+                if path == "/api/remove-queued":  # S3.5c
+                    return {"removed": service.remove_queued()}
                 if path == "/api/work":
                     return service.work(
                         list(body.get("items") or []), dict(body.get("options") or {})
@@ -157,8 +195,12 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     service.answer(task_id, str(body.get("text", "")))
                 elif action == "cancel":
                     service.cancel(task_id)
+                elif action == "retry":
+                    service.retry(task_id)
+                elif action == "remove":
+                    service.remove(task_id)
                 else:
-                    service.resume(task_id)
+                    service.resume(task_id, str(body.get("browser") or "") or None)
                 return {"ok": True}
 
             self._run(act)

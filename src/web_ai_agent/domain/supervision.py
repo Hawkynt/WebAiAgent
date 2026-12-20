@@ -6,6 +6,7 @@ supervisor carries the decision out through the adapters.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -24,6 +25,7 @@ class Look(StrEnum):
     LOGGED_OUT = "logged-out"
     TAB_MISSING = "tab-missing"
     UNREACHABLE = "unreachable"
+    FULL = "full"  # S5.14
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,10 @@ class Limits:
     backoff_max: float = 5 * 60
     review_poll: float = 60
     review_max: float = 2 * 60 * 60
+    explain_max: float = 10 * 60  # S3.3e
+    park_after: float = 20  # S5.13
+    park_wait: float = 3 * 60
+    max_full_chats: int = 3  # S5.14
 
 
 class Act(StrEnum):
@@ -60,11 +66,13 @@ class Act(StrEnum):
     RETRY = "retry"
     NUDGE = "nudge"
     REOPEN = "reopen"
+    PARK = "park"
     RESTART = "restart"
     RELOAD = "reload"
     PAUSE = "pause"
     PAUSE_PROVIDER = "pause-provider"
     REVIEW = "review"
+    CONTINUE = "continue"  # S5.14: in a new chat
     ASK = "ask"
     FAIL = "fail"
 
@@ -98,7 +106,7 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
 
     if o.look is not Look.LOADING and task.loading_since is not None:
         task = replace(task, loading_since=None)
-    if o.url and "/c/" in o.url and o.url != task.session_url:
+    if o.url and "/c/" in o.url and "/c/local-" not in o.url and o.url != task.session_url:
         task = replace(task, session_url=o.url)
 
     match o.look:
@@ -106,6 +114,11 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
             if task.session_url:
                 return task, Decision(Act.REOPEN, "tab lost", url=task.session_url)
             return task, Decision(Act.RESTART, "tab lost before the chat had an address")
+        case Look.FULL:  # S5.14
+            if task.full_chats >= limits.max_full_chats:
+                why = f"the chat was full {task.full_chats + 1} times"
+                return replace(task, explanation=why), Decision(Act.FAIL, why)  # it answers no more
+            return task, Decision(Act.CONTINUE, "the chat is full")
         case Look.LOGGED_OUT:  # S5.9
             return task, Decision(Act.PAUSE_PROVIDER, "signed out of the chat site")
         case Look.RATE_LIMITED:  # S5.10
@@ -131,6 +144,8 @@ def _generating(task: Task, now: float, limits: Limits) -> tuple[Task, Decision]
     )
     assert task.generating_since is not None
     if now - task.generating_since <= limits.max_turn:
+        if task.park and task.session_url and now - task.generating_since >= limits.park_after:
+            return task, Decision(Act.PARK, "parked while it answers", until=now + limits.park_wait)
         return task, Decision(Act.WAIT, "generating")
     if task.reloaded_at is None:  # S5.11
         return replace(task, reloaded_at=now), Decision(Act.RELOAD, "answer takes too long")
@@ -147,7 +162,17 @@ def _loading(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Ta
     if now - task.loading_since <= limits.send_grace:
         return task, Decision(Act.WAIT, "page loading")
     if task.recoveries >= limits.max_recoveries:
-        return task, Decision(Act.FAIL, o.detail or "the chat page never showed its composer")
+        if task.loading_waits >= 3:
+            return task, Decision(Act.FAIL, o.detail or "the chat page never showed its composer")
+        task = replace(  # S5.11a: mostly the provider's doing; wait, then recover again
+            task,
+            loading_since=None,
+            recoveries=0,
+            loading_waits=task.loading_waits + 1,
+            backoff_until=now + limits.rate_pause,
+        )
+        why = o.detail or "the chat page shows no composer"
+        return task, Decision(Act.WAIT, f"{why}; tried again in {limits.rate_pause / 60:.0f} min")
     task = replace(task, loading_since=None, recoveries=task.recoveries + 1)
     return task, Decision(Act.RELOAD, o.detail or "the chat page shows no composer")
 
@@ -163,15 +188,30 @@ def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task,
 
     idle_since = task.idle_since if task.idle_since is not None else now
     task = replace(task, idle_since=idle_since, generating_since=None)
+    grace = limits.send_grace * 2**task.recoveries  # S5.5: each used recovery doubles it
     if not task.seen_generating:  # S5.5
-        if now - (task.sent_at or now) <= limits.send_grace:
+        if now - (task.sent_at or now) <= grace:
             return task, Decision(Act.WAIT, "waiting for the answer to start")
         if not task.resent:
             return task, Decision(Act.RESEND, "the message seems lost")
         return _recovery(task, o.can_retry, "the message was not answered twice", limits)
-    if now - idle_since <= limits.send_grace:
+    if now - idle_since <= grace:
         return task, Decision(Act.WAIT, "answer ended without a new message")
     return _recovery(task, o.can_retry, "the answer vanished", limits)
+
+
+_CHECKS = r"\b(?:ci|checks?|smoke|workflows?|build|tests?)\b"
+_WAITING = r"\b(?:pending|running|queued|in progress|waiting|not finished|not yet finished)\b"
+_WAITS = re.compile(rf"{_CHECKS}[^.;]*{_WAITING}|{_WAITING}[^.;]*{_CHECKS}", re.IGNORECASE)
+_LEFT = re.compile(
+    r"\b(?:remaining|left|todo|to do|still (?:to|need)|missing|not (?:yet )?implemented)\b",
+    re.IGNORECASE,
+)
+
+
+def waits_for_checks(summary: str) -> bool:
+    """S5.12b: a working summary that only waits for the pull request's checks."""
+    return bool(_WAITS.search(summary)) and not _LEFT.search(_WAITS.sub("", summary))
 
 
 def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[Task, Decision]:
@@ -186,8 +226,20 @@ def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[T
                 q = report.question or "the chat asks for input without saying what"
                 return replace(task, question=q, nudges=0), Decision(Act.ASK, q)
             case ReportStatus.FAILED:
+                # A draft left behind stays visible on the failed task.
+                task = replace(task, pr=report.pr or task.pr, explanation=report.reason)
                 return task, Decision(Act.FAIL, report.reason or "the chat reports a failure")
+    if report is not None and report.status is ReportStatus.WORKING and report.pr:
+        task = replace(task, pr=report.pr)  # remembered for S5.12a
+        if waits_for_checks(report.summary or ""):  # S5.12b
+            return replace(task, nudges=0), Decision(Act.REVIEW, f"checks running: {report.pr}")
     if task.nudges >= limits.max_nudges:
+        if task.pr:
+            # S5.12a: a draft that will not get further is reviewed as it stands.
+            why = report.summary if report is not None and report.summary else ""
+            note = f"stopped short: {why or 'the chat kept reporting working'}"
+            task = replace(task, nudges=0, notes=(*task.notes, note))
+            return task, Decision(Act.REVIEW, f"working, reviewed as it stands: {task.pr}")
         q = f"the chat stopped without a result after {task.nudges} nudges"
         return replace(task, question=q), Decision(Act.ASK, q)
     return replace(task, nudges=task.nudges + 1), Decision(Act.NUDGE, "no result yet")

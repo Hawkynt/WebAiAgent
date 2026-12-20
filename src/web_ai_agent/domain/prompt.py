@@ -4,28 +4,69 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .report import BEGIN, END
 from .task import Delivery, Task
 
 GUIDES = "AGENTS.md, CLAUDE.md, CONTRIBUTING.md and .github/copilot-instructions.md"
 
-REPORT_FORMAT = f"""\
-End EVERY answer with this report as the very last thing: a plain code block holding the line \
-{BEGIN}, then ONE JSON object on ONE line, then the line {END}. Leave out keys that do not apply. \
-Write line breaks inside values as \\n.
+STATUS_LINE = """\
+When you stop, please finish your message with one status line, so I see at a glance where we are:
+Status: done - <pull request link> - one line of what you did
+Status: updated - <pull request link> - what you changed (after fixing an existing pull request)
+Status: question - your question, the options and which one you would pick
+Status: stuck - why it cannot be done
+Status: working - what is left, if you have to stop before the pull request is ready"""
 
-```
-{BEGIN}
-{{"status": "pr-opened", "pr": "https://github.com/OWNER/REPO/pull/N", "branch": "BRANCH", "summary": "one line of what was done"}}
-{END}
-```
+_AGAIN = (
+    "Please end with the status line again, as its own last line, for example: "
+    "Status: done - <pull request link> - what you did (or question, stuck, working).",
+    "And as before, please close with the status line on its own line, like "
+    "Status: done - <pull request link> - what changed (or question, stuck, working).",
+    "Could you finish with the status line again, last line of your message? For example "
+    "Status: done - <pull request link> - a line on what you did (or question, stuck, working).",
+    "Please put the status line at the very end again, e.g. "
+    "Status: done - <pull request link> - what you did (or question, stuck, working).",
+)
+_NUDGE = (
+    "Thanks! Please carry on where you stopped and finish the pull request: commit, push, open "
+    "or update it, and check its CI.",
+    "Looks good so far. Could you continue from where you left off and get the pull request "
+    "finished? Commit, push, open or update it, and have a look at its CI.",
+    "Thank you! Please keep going until the pull request is complete: commit and push what is "
+    "left, open or update the pull request, and check how its CI does.",
+    "Great, please pick it up from there and wrap up the pull request: commit, push, open or "
+    "update it, then check the CI.",
+)
 
-status is one of: pr-opened, pr-updated (after fixing an existing pull request), needs-input (then \
-add "question" with options and your recommendation), working (only if you must stop before the \
-pull request is ready; I will tell you to go on), failed (then add "reason")."""
+_REVIEW = (
+    "I reviewed {pr}. Please fix these on the same branch, so the same pull request updates:",
+    "I had a look at {pr}. A few things to fix, on the same branch so the same pull request "
+    "updates:",
+    "Thanks for {pr}! Before it's done, please fix these on the same branch, so the same pull "
+    "request updates:",
+    "I went through {pr} and found these; please fix them on the same branch, so the same pull "
+    "request updates:",
+)
+
+WORDINGS = len(_NUDGE)
+"""How many wordings each follow-up has (SPEC §4): `pick` chooses one, modulo this."""
+
+
+def again(pick: int = 0) -> str:
+    """The status-line reminder that ends every follow-up, in wording `pick`."""
+    return _AGAIN[pick % len(_AGAIN)]
 
 
 def _where(task: Task) -> str:
+    again = (
+        f"\nAn earlier attempt already opened {task.pr}: please continue on its branch and update "
+        "that pull request instead of opening another."
+        if task.pr
+        else ""
+    )
+    return _push(task) + again
+
+
+def _push(task: Task) -> str:
     if task.delivery is Delivery.FORK and task.fork:
         return (
             f"You cannot push to {task.repo}. Push your branch to the fork {task.fork} and open "
@@ -55,18 +96,18 @@ def work_prompt(task: Task) -> str:
         else "restates the issue in one line"
     )
     return f"""\
-You are a careful senior developer. Your goal: one pull request that fully resolves the issue below, \
-ready for review.
+Hi! Could you take on an issue for me? I'd like one pull request that fully resolves it, ready for \
+review.
 
 Repository: {task.repo} (base branch: {task.base})
 {_what(task)}
 {_where(task)}
 
-Use the GitHub connector for everything on GitHub: reading the code, the issue, creating the branch, \
+Please use your GitHub connector for everything on GitHub: reading the code, the issue, creating the branch, \
 committing, pushing and opening the pull request. Before you change anything, read the repository's \
 own guides if present: {GUIDES}. If they say something different from the defaults below, they win.
 
-Method, in this order:
+How I'd like you to work, in this order:
 1. SDD: write or update the specification (spec document, README or docs) first; it is authoritative.
 2. BDD: state the requirement as observable behaviour, given/when/then, and turn it into tests.
 3. DDD: use the domain's own language; keep the domain model pure, free of infrastructure.
@@ -74,7 +115,7 @@ Method, in this order:
 Reuse what the repository already has before writing something new. Keep the change focused on the \
 issue.
 
-Defaults (unless the repository's guides say otherwise):
+My defaults, unless the repository's guides say otherwise:
 - Branch `{task.branch_hint}` from {task.base}.
 - Commit subjects start with one of `+` added, `-` removed, `*` changed, `#` bug fixed, `!` critical \
 to-do, then a space; one concern a commit; no prose paragraphs in commit messages.
@@ -88,32 +129,41 @@ local-validation rules of the repository's guides: your commits cannot be signed
 build or run tests here. Commit through the connector anyway; still write the tests, and validate \
 through the pull request's CI after each push, fixing what fails. The pull request stays a draft: \
 end its body with a short list of what could not be verified, so maintainers can test and finish it. \
-Do not ask about signing or local validation.
+Do not ask about signing or local validation. Missing samples, fixtures or a reference implementation \
+are not a reason to ask either: implement what the available documentation supports, test it with \
+data you construct, and list in the pull request body what stays unverified. The connector cannot \
+start workflows either: rely on the checks that run on their own (a draft may get only a fast tier), \
+do not ask to dispatch the others, and list them as not run.
 
 Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
 impossible, do not guess: ask one concrete question with options and your recommendation.
 
-{REPORT_FORMAT}"""
+{STATUS_LINE}"""
 
 
-def nudge_message() -> str:
-    """S4.2 nudge."""
-    return (
-        "Please continue where you stopped and finish the pull request: commit, push, open or "
-        "update it, check its CI.\n\n" + REPORT_FORMAT
-    )
+def nudge_message(pick: int = 0) -> str:
+    """S4.2 nudge, in wording `pick`."""
+    return _NUDGE[pick % WORDINGS] + " " + again(pick)
 
 
-def review_message(findings: Iterable[str], pr: str) -> str:
-    """S4.2 review: the blocking findings of SPEC §7."""
+def review_message(findings: Iterable[str], pr: str, pick: int = 0) -> str:
+    """S4.2 review: the blocking findings of SPEC §7, in wording `pick`."""
     lines = "\n".join(f"- {f}" for f in findings)
     return (
-        f"I reviewed {pr}. Please fix these on the same branch, so the same pull request updates:"
-        f"\n\n{lines}\n\nRewrite a commit message only by adding a new commit or by amending your "
-        "own last commit on that branch.\n\n" + REPORT_FORMAT
+        _REVIEW[pick % WORDINGS].format(pr=pr)
+        + f"\n\n{lines}\n\nRewrite a commit message only by adding a new commit or by amending "
+        "your own last commit on that branch. " + again(pick)
     )
 
 
-def answer_message(text: str) -> str:
-    """S4.2 answer: the owner's words verbatim, then the report reminder."""
-    return text.rstrip() + "\n\n" + REPORT_FORMAT
+def explain_message() -> str:
+    """S3.3e: the chat's own account of a failure."""
+    return (
+        "Something went wrong and I'm stopping here. Could you explain in a few sentences what "
+        "happened and what stopped you?"
+    )
+
+
+def answer_message(text: str, pick: int = 0) -> str:
+    """S4.2 answer: the owner's words verbatim, then the status line reminder."""
+    return text.rstrip() + "\n\n" + again(pick)

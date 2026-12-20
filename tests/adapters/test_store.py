@@ -30,3 +30,20 @@ def test_repositories_are_added_once_kept_sorted_and_removed(tmp_path: Path) -> 
 def test_a_malformed_repository_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         RepoList(tmp_path).add("not a repo")
+
+
+def test_a_task_is_deleted_S3_5c(tmp_path: Path) -> None:
+    store = FileStore(tmp_path)
+    store.save(Task(id="tabc123", repo="octo/widgets", created_at=1.0, issue=3))
+    store.delete("tabc123")
+    assert list(store.all()) == []
+
+
+def test_the_schedule_survives_a_restart_U5b(tmp_path: Path) -> None:
+    from web_ai_agent.adapters.store import Settings
+    from web_ai_agent.domain.schedule import Schedule
+
+    assert Settings(tmp_path).schedule() == Schedule()
+    nights = Schedule(start="22:00", end="06:00", days=frozenset({0, 1}))
+    Settings(tmp_path).save_schedule(nights)
+    assert Settings(tmp_path).schedule() == nights

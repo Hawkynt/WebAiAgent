@@ -48,6 +48,13 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **A page to steer it** — `webaiagent ui`: add repositories, pick issues into a basket, choose model
   and thinking, press **Work**; a grid shows every task with its state emoji and colour, runtime,
   pull request, checks and the chat, with the full status, question and findings as tooltips.
+  Repository names and ChatGPT projects complete as you type (a new project name is created); each
+  repository shows its open issue count; labels keep their GitHub colours; issues are grouped by
+  milestone, a group picked or folded at once; hovering a title shows the issue's text.
+- **The conversation stays readable** — before a chat is archived or deleted, the whole conversation
+  is copied: 📜 in the grid shows your prompts, ChatGPT's answers, highlighted code, drawn Mermaid
+  diagrams and its activity, darkened. A failed chat is asked to explain what stopped it, and the
+  state's tooltip shows that.
 - **Your session, your browser** — works through the ChatGPT account you are signed in to; every
   click shows in the tab's AiShell step log.
 - **Issue or text** — `owner/repo#12`, a repository's open backlog, or an issue written on the
@@ -57,11 +64,18 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 - **SDD → BDD → DDD → TDD** — the work prompt asks for the specification first, scenarios, the
   domain's language and failing tests before code, and lets the repository's own `AGENTS.md`,
   `CLAUDE.md` and `CONTRIBUTING.md` override the defaults.
+- **Plain conversation** — the prompts read like a colleague asking; ChatGPT ends with an ordinary
+  line `Status: done - <pull request> - what changed`, and a pull request found on GitHub counts even
+  when that line is missing.
 - **Drafts for people to finish** — the connector cannot sign commits or run tests, and the prompt
   says so up front: it commits anyway, checks the pull request's CI, and leaves a draft whose body
   lists what could not be verified.
 - **Model and thinking** — `--model GPT-6.2 --thinking high` picks them in ChatGPT's own picker per
   task.
+- **Projects and a tidy history** — `--project "My project"` opens the chats in a ChatGPT project;
+  `--cleanup archive|delete` removes a finished task's chat from the recent list, done or failed;
+  every finished task closes its tab. `--park` (the basket's "close tabs while it works") closes a
+  chat's tab while ChatGPT answers and looks again every three minutes.
 - **Many at once** — `--parallel N` chats side by side, the rest queued.
 - **Recovers** — lost tabs are reopened at the conversation's URL, failed answers retried, lost
   messages resent, stalled answers reloaded, chats that stop early nudged; a closed bridge or browser
@@ -89,14 +103,21 @@ pipx install git+https://github.com/Hawkynt/WebAiAgent
 uv tool install git+https://github.com/Hawkynt/WebAiAgent
 ```
 
+Or from a clone: `./install.sh` makes a `.venv` in the folder, installs WebAiAgent into it and links
+`webaiagent` into `~/.local/bin`; run it again to update, `./install.sh --uninstall` removes the link.
+`./install.sh --service` also runs it as a systemd user service that starts at login and is restarted
+whenever it ends (`WEBAIAGENT_PARALLEL` sets how many tasks run at once, default 5); its log is
+`journalctl --user -u webaiagent -f`.
+
 ## 🚀 Quick start
 
 ```bash
-webaiagent ui --open                               # the page on http://127.0.0.1:8766/
-webaiagent ui --demo --open                        # the same page on invented data
+webaiagent                                         # opens the page on http://127.0.0.1:8766/
+webaiagent ui --demo                               # the same page on invented data
 webaiagent doctor                                  # bridge, browsers, gh
 webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi --model GPT-6.2 --thinking high
 webaiagent issues owner/repo --label good-first-issue --limit 3 --parallel 3
+# run, issues and resume open the page too while they work (--no-ui to leave it out)
 webaiagent run --repo owner/repo --text "Add a --json flag to the status command" --file-issue
 webaiagent status
 webaiagent answer t3f9a1c "Option B, keep the old flag as an alias."
@@ -105,14 +126,16 @@ webaiagent resume
 
 ## 🖼️ Screenshots
 
-Taken from `webaiagent ui --demo`.
+Taken from `webaiagent ui --demo` and refreshed by CI on every push (`--screenshots`).
 
 | | |
 | --- | --- |
 | ![Issues of a repository picked into the basket, with model and thinking chosen](screenshots/basket.png) | ![Answering a task's question from the grid](screenshots/answer.png) |
 | **Basket** — issues already in flight or with an open pull request are marked and cannot be picked twice. | **Answer** — a question from the chat, answered in place; the supervisor sends it into the same chat. |
-| ![The page in the dark theme](screenshots/dark.png) | |
-| **Dark theme** — follows the system setting. | |
+| ![The page in the dark theme](screenshots/dark.png) | ![A copied conversation with code and a diagram](screenshots/conversation.png) |
+| **Dark theme** — follows the system setting. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
+| ![The schedule's 24-hour clock with the window 22:00 to 06:00 shaded](screenshots/schedule.png) | ![The context menu of two picked tasks](screenshots/menu.png) |
+| **Schedule** — when queued tasks may start, picked on a 24-hour clock, with weekdays. | **Context menu** — a right-click on picked tasks: Retry, Resume, Remove, Cancel. |
 
 ## 🔄 How a task runs
 
@@ -133,8 +156,9 @@ stateDiagram-v2
     working --> failed: recoveries used up · chat reports failure
 ```
 
-The chat ends every answer with a small machine-readable report (status, pull request, question);
-that, not guesswork on the prose, decides the next step. The full behaviour is specified in
+The prompts read like a developer's messages, and the chat ends every answer with one plain status
+line (`Status: done - <pull request> - what changed`, or `question`, `stuck`, `working`); that, not
+guesswork on the prose, decides the next step. The full behaviour is specified in
 [docs/SPEC.md](docs/SPEC.md).
 
 ## 🗺️ Roadmap

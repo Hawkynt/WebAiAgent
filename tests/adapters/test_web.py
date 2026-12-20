@@ -41,8 +41,38 @@ class Service:
     def cancel(self, task_id: str) -> None:
         self.calls.append(("cancel", task_id))
 
-    def resume(self, task_id: str) -> None:
-        self.calls.append(("resume", task_id))
+    def retry(self, task_id: str) -> None:
+        self.calls.append(("retry", task_id))
+
+    def set_parallel(self, n: int) -> None:
+        self.calls.append(("parallel", n))
+
+    def remove(self, task_id: str) -> None:
+        self.calls.append(("remove", task_id))
+
+    def remove_queued(self) -> int:
+        self.calls.append(("remove_queued", None))
+        return 2
+
+    def set_schedule(self, schedule: dict[str, Any]) -> None:
+        self.calls.append(("schedule", schedule))
+
+    def resume(self, task_id: str, browser: str | None = None) -> None:
+        self.calls.append(("resume", (task_id, browser) if browser else task_id))
+
+    def repo_counts(self) -> dict[str, int | None]:
+        return {"octo/widgets": 8}
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        return [f"{owner or 'me'}/x"]
+
+    def projects(self, browser: str | None) -> list[str]:
+        return ["GitHub", str(browser)]
+
+    def transcript(self, task_id: str) -> dict[str, Any]:
+        if task_id != "t1":
+            raise KeyError("no copy")
+        return {"id": "t1", "entries": []}
 
 
 @pytest.fixture
@@ -152,3 +182,46 @@ def test_inlined_data_cannot_close_the_script_element() -> None:
     from web_ai_agent.adapters.web import inline_json
 
     assert "</script>" not in inline_json({"title": "</script><script>alert(1)</script>"})
+
+
+def test_counts_names_projects_and_copies_are_served_U1_U4_S3_3d(
+    served: tuple[Service, int],
+) -> None:
+    _, port = served
+    assert call(port, "GET", "/api/repo-counts") == (200, {"octo/widgets": 8})
+    assert call(port, "GET", "/api/repo-names?owner=octo") == (200, ["octo/x"])
+    assert call(port, "GET", "/api/projects?browser=vivaldi") == (200, ["GitHub", "vivaldi"])
+    assert call(port, "GET", "/api/tasks/t1/transcript") == (200, {"id": "t1", "entries": []})
+    assert call(port, "GET", "/api/tasks/t2/transcript")[0] == 400
+
+
+def test_resume_carries_the_chosen_browser_S5_9a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/tasks/t1/resume", {"browser": "vivaldi"})
+    assert service.calls == [("resume", ("t1", "vivaldi"))]
+
+
+def test_retry_reaches_the_service_S3_5a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/tasks/t1/retry", {})
+    assert service.calls == [("retry", "t1")]
+
+
+def test_the_parallel_number_reaches_the_service_U5a(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/parallel", {"parallel": 6})
+    assert service.calls == [("parallel", 6)]
+
+
+def test_remove_and_remove_queued_reach_the_service_S3_5c(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/tasks/t1/remove", {})
+    call(port, "POST", "/api/remove-queued", {})
+    assert service.calls == [("remove", "t1"), ("remove_queued", None)]
+
+
+def test_the_schedule_reaches_the_service_U5b(served: tuple[Service, int]) -> None:
+    service, port = served
+    s = {"start": "22:00", "end": "06:00", "days": [0]}
+    call(port, "POST", "/api/schedule", s)
+    assert service.calls == [("schedule", s)]

@@ -60,20 +60,24 @@ def change(task: Task) -> str:
 
 
 def actions(task: Task) -> list[str]:
+    if task.state is TaskState.FAILED:
+        return ["retry", "remove"]  # S3.5a, S3.5c
     if task.state.settled:
-        return []
+        return ["remove"]
     first = {TaskState.NEEDS_INPUT: ["answer"], TaskState.PAUSED: ["resume"]}.get(task.state, [])
-    return [*first, "cancel"]
+    return [*first, "cancel", "remove"]  # S3.5c: anything can go
 
 
 def task_row(task: Task, now: float) -> dict[str, Any]:
     emoji, colour = STATE_LOOK[task.state]
     reason = task.reason or ("waiting for a free slot" if task.state is TaskState.QUEUED else "")
     title = task.issue_title or short(task.issue_text, 200)
+    explanation = task.explanation if task.explanation != task.reason else None
     full_status = "\n\n".join(
         part
         for part in (
             reason,
+            f"Explanation: {explanation}" if explanation else "",
             f"Question: {task.question}" if task.question else "",
             "\n".join(f"Finding: {f}" for f in task.findings),
             "\n".join(f"Note: {n}" for n in task.notes),
@@ -91,7 +95,7 @@ def task_row(task: Task, now: float) -> dict[str, Any]:
         "issue": f"#{task.issue}" if task.issue else "text",
         "issue_url": f"https://github.com/{task.repo}/issues/{task.issue}" if task.issue else None,
         "title": short(title, 60),
-        "title_full": title,
+        "title_full": title + (f"\n\n{task.issue_text}" if task.issue_text.strip() else ""),
         "status": short(
             f"❓ {task.question}"
             if task.state is TaskState.NEEDS_INPUT and task.question
@@ -108,6 +112,13 @@ def task_row(task: Task, now: float) -> dict[str, Any]:
         "chat": task.session_url,
         "model": task.model,
         "thinking": task.thinking,
+        "project": task.project,
+        "cleanup": task.cleanup,
+        "park": task.park,
         "created_at": task.created_at,
         "actions": actions(task),
+        "removable": task.removable,  # S3.5c: counted by Remove queued
+        "why": "\n\n".join(p for p in (task.reason, explanation) if p)
+        if task.state is TaskState.FAILED
+        else "",
     }
