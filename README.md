@@ -118,6 +118,7 @@ webaiagent ui --demo                               # the same page on invented d
 webaiagent doctor                                  # bridge, browsers, gh
 webaiagent run Hawkynt/WebAiAgent#1 --browser vivaldi --model GPT-6.2 --thinking high
 webaiagent issues owner/repo --label good-first-issue --limit 3 --parallel 3
+webaiagent watch owner/repo --label web-ai          # keep working what gets the label (or 👁 on the page)
 # run, issues and resume open the page too while they work (--no-ui to leave it out)
 webaiagent run --repo owner/repo --text "Add a --json flag to the status command" --file-issue
 webaiagent status
@@ -177,7 +178,8 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
   WebAiAgent applies it, commits signed as the owner, pushes and opens the pull request.
 - [ ] **F4 Claude provider** — claude.ai with its GitHub integration, through patch delivery.
 - [ ] **F5 Gemini provider** — gemini.google.com, through patch delivery.
-- [ ] **F6 Watch mode** — keep watching repositories for issues with a label and work them.
+- [x] **F6 Watch mode** — `webaiagent watch owner/repo --label L`, or 👁 beside a repository on the
+  page: issues that get the label become tasks; an idle label costs no rate limit (ETag, `304`).
 - [ ] **F7 GitHubIssueWorker worker** — offer a web chat as a worker of
   [GitHubIssueWorker](https://github.com/Hawkynt/GitHubIssueWorker)'s fleet.
 

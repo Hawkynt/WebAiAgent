@@ -22,6 +22,10 @@ class SettingsStore(Protocol):
 
     def save_schedule(self, schedule: Schedule) -> None: ...
 
+    def watches(self) -> dict[str, Any]: ...
+
+    def save_watches(self, watches: dict[str, Any]) -> None: ...
+
 
 class UiService:
     def __init__(
@@ -64,6 +68,10 @@ class UiService:
             "repos": self.repos.all(),
             "tasks": [self._row(t, now) for t in tasks],
             "dashboard": dashboard(tasks, now),  # U9
+            "watches": {
+                r: w.get("label", "")
+                for r, w in (self.settings.watches() if self.settings else {}).items()
+            },  # S3.7
             **self._schedule(now),
             **self.info(),
         }
@@ -81,6 +89,19 @@ class UiService:
         if self.settings is None:
             raise ValueError("this page has no schedule")
         self.settings.save_schedule(Schedule.from_dict(data))
+
+    def set_watch(self, repo: str, label: str, options: dict[str, Any]) -> None:
+        """S3.7: watch `label` in `repo` with the basket's options; an empty label stops it."""
+        if self.settings is None:
+            raise ValueError("this page keeps no watches")
+        repo, label = parse_repo(repo.strip()), label.strip()
+        watches = self.settings.watches()
+        if label:
+            WorkOptions.from_json(options)  # refuses what a task would refuse
+            watches[repo] = {"label": label, "options": options}
+        else:
+            watches.pop(repo, None)
+        self.settings.save_watches(watches)
 
     def remove(self, task_id: str) -> None:
         self.store.load(task_id)

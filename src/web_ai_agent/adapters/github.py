@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from ..domain.issue import IssueNow, IssueSummary
 from ..domain.review import Check, Commit, PullRequestFacts
@@ -239,6 +240,28 @@ class GhCli:
             "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"
         )
         return int(data["data"]["repository"]["issues"]["totalCount"])
+
+    def labelled_issues(
+        self, repo: str, label: str, etag: str | None
+    ) -> tuple[list[tuple[int, str]] | None, str | None]:
+        """S3.7: a conditional request; an unchanged list answers 304, which costs no rate limit."""
+        url = f"repos/{repo}/issues?state=open&labels={quote(label)}&per_page=100"
+        args = ["api", "-i", url]
+        if etag:
+            args += ["-H", f"If-None-Match: {etag}"]
+        try:
+            out = self.run(args)
+        except GitHubError as e:
+            if "HTTP 304" in str(e):
+                return None, etag
+            raise
+        head, _, body = out.replace("\r\n", "\n").partition("\n\n")
+        found = re.search(r"^etag:\s*(.+)$", head, re.IGNORECASE | re.MULTILINE)
+        items = json.loads(body or "[]")
+        issues = sorted(
+            (int(i["number"]), str(i["title"])) for i in items if "pull_request" not in i
+        )
+        return issues, found.group(1).strip() if found else None
 
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         free = [i for i in self.issue_summaries(repo, label) if not i.has_pr]

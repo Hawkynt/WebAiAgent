@@ -47,3 +47,12 @@ def test_the_schedule_survives_a_restart_U5b(tmp_path: Path) -> None:
     nights = Schedule(start="22:00", end="06:00", days=frozenset({0, 1}))
     Settings(tmp_path).save_schedule(nights)
     assert Settings(tmp_path).schedule() == nights
+
+
+def test_watches_are_kept_with_their_options_S3_7(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from web_ai_agent.adapters.store import Settings
+
+    assert Settings(tmp_path).watches() == {}
+    w = {"octo/widgets": {"label": "web-ai", "options": {"model": "GPT-6.2"}}}
+    Settings(tmp_path).save_watches(w)
+    assert Settings(tmp_path).watches() == w

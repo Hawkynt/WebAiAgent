@@ -122,6 +122,9 @@
   .combo li.muted { cursor: default; background: none; }
   dialog pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px;
                max-height: 240px; overflow: auto; font: 13px/1.4 inherit; }
+  .repos .watch { opacity: .35; font-size: 12px; white-space: nowrap; }
+  .repos li:hover .watch, .repos .watch.on { opacity: 1; }
+  .repos .watch.on { color: var(--c-violet); font-weight: 600; }
   .repos .count { flex: 0 0 auto; font-size: 11px; color: var(--muted); background: var(--bg);
                   border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
   .label { border: 1px solid rgba(0,0,0,.08); }
@@ -473,12 +476,36 @@ async function loadRepoCounts() {
   try { repoCounts = await api("/api/repo-counts"); renderRepos(); } catch (err) { /* counts are a nicety */ }
 }
 
+// S3.7: watch a label; its issues become tasks by themselves, with the basket's options.
+function watchButton(name) {
+  const label = (state.watches || {})[name];
+  return el("button", { class: "x watch" + (label ? " on" : ""),
+    title: label ? "Watching the label “" + label + "”: its new issues become tasks by themselves. Click to stop."
+                 : "Watch a label: issues that get it become tasks by themselves, with the basket's options",
+    onclick: async (e) => {
+      e.stopPropagation();
+      let next = "";
+      if (label) { if (!confirm("Stop watching “" + label + "” in " + name + "?")) return; }
+      else {
+        const options = basketOptions();
+        if (!options.browser && (state.browsers || []).length > 1) { toast("Choose a browser in the basket first: the watch uses the basket's options."); $("opt-browser").focus(); return; }
+        next = (prompt("Which label hands an issue of " + name + " over?\nIts issues become tasks with the basket's current options.", "web-ai") || "").trim();
+        if (!next) return;
+      }
+      try {
+        await api("/api/watch", { repo: name, label: next, options: basketOptions() });
+        toast(next ? "Watching “" + next + "” in " + name + "." : "Stopped watching " + name + ".", true);
+        await refresh();
+      } catch (err) { toast(err.message); }
+    } }, label ? "👁 " + label : "👁");
+}
 function renderRepos() {
   $("repos").replaceChildren(...state.repos.map((name) => {
     const n = repoCounts[name];
     return el("li", { class: name === repo ? "on" : "", onclick: () => chooseRepo(name), title: name },
       el("span", {}, name),
       n === undefined || n === null ? "" : el("span", { class: "count", title: n + " open issues" }, String(n)),
+      watchButton(name),
       el("button", { class: "x", title: "Remove " + name, onclick: async (e) => {
         e.stopPropagation();
         try { await api("/api/repos/remove", { repo: name }); if (repo === name) chooseRepo(""); await refresh(); }
@@ -777,12 +804,15 @@ function openMoreOptions() {
   if ($("opt-project").value.trim() || $("opt-cleanup").value !== "keep" || $("opt-fork").checked
       || $("opt-ready").checked || $("opt-park").checked) $("more-opts").open = true;
 }
-$("work").addEventListener("click", async () => {
-  const options = {
+function basketOptions() {
+  return {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
     project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
   };
+}
+$("work").addEventListener("click", async () => {
+  const options = basketOptions();
   if (!options.browser && (state.browsers || []).length > 1) {
     toast("Choose a browser first: " + state.browsers.join(" and ") + " are connected.");
     $("opt-browser").focus();

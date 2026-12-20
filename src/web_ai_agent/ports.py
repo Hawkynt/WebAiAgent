@@ -119,6 +119,13 @@ class GitHub(Protocol):
 
     def open_issue_count(self, repo: str) -> int: ...
 
+    def labelled_issues(
+        self, repo: str, label: str, etag: str | None
+    ) -> tuple[list[tuple[int, str]] | None, str | None]:
+        """S3.7: the open issues carrying `label`, and the answer's ETag; `None` while the list is
+        unchanged since `etag` (a 304, free of rate limit)."""
+        ...
+
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         """Open issues, oldest first, without those an open pull request already references."""
 

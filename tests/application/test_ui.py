@@ -290,3 +290,17 @@ def test_the_state_carries_the_dashboard_U9() -> None:
     ui, _store, _posted = service(Task(id="t1", repo="octo/widgets", created_at=0, issue=1))
     d = ui.state()["dashboard"]
     assert d["pipeline"]["queued"] == 1 and len(d["hours"]) == 24
+
+
+def test_a_repository_is_watched_and_unwatched_S3_7() -> None:
+    from tests.application.fakes import MemorySettings
+
+    ui, _, _ = service()
+    ui.settings = MemorySettings()
+    ui.set_watch("octo/widgets", " web-ai ", {"model": "GPT-6.2"})
+    assert ui.state()["watches"] == {"octo/widgets": "web-ai"}
+    assert ui.settings.watches()["octo/widgets"]["options"]["model"] == "GPT-6.2"
+    ui.set_watch("octo/widgets", "", {})
+    assert ui.state()["watches"] == {}
+    with pytest.raises(ValueError):
+        ui.set_watch("not a repo", "web-ai", {})

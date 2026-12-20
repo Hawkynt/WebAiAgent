@@ -91,6 +91,15 @@ owner has that browser's port switched on.
   options stay, and the history keeps the earlier attempt. A pull request the failed attempt left is
   kept, and the new work prompt asks to continue on it rather than open another (§4.1). Only a
   `failed` task can be retried.
+- **S3.7 Watch.** **Given** a watched repository and label (`webaiagent watch owner/repo --label L`,
+  or 👁 beside a repository on the page) **when** an open issue carries the label, **then** a task is
+  created for it with the watch's options and supervised, unless the issue already has a task, in
+  any state (a failed one is the owner's to retry), or an open pull request references it. The
+  label is looked at every 2 minutes (`--interval`) by a conditional request: the issue list is
+  asked for with the `ETag` of the last answer, and an unchanged list answers `304 Not Modified`,
+  which costs no rate limit. Pull requests in the answer are not issues and are left out. The page's
+  watches are kept in `settings.json` with the basket's options at the moment the watch was set;
+  the loop goes on like `resume --watch`.
 - **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
   (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
   the process: `webaiagent resume` picks up every task not `done` or `failed`.
@@ -515,6 +524,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 | --- | --- |
 | `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]…` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
+| `webaiagent watch <owner/repo>… --label L [--interval S] [run options]` | keep watching the label and supervise what it brings (S3.7) |
 | `webaiagent status [task] [--json]` | the tasks, their states, sessions, pull requests and findings; optionally as JSON (S8.1) |
 | `webaiagent [ui] [--port P] [--bridge-port B] [--parallel N] [--no-open] [--demo]` | the local page, opened in the browser, and while it runs the supervisor (§9) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |

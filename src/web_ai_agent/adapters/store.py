@@ -153,7 +153,18 @@ class Settings:
             return Schedule()
 
     def save_schedule(self, schedule: Schedule) -> None:
-        data = {**self._read(), "schedule": schedule.to_dict()}
+        self._write("schedule", schedule.to_dict())
+
+    def watches(self) -> dict[str, Any]:
+        """S3.7: `{repo: {"label": ..., "options": {...}}}`."""
+        found = self._read().get("watches") or {}
+        return found if isinstance(found, dict) else {}
+
+    def save_watches(self, watches: dict[str, Any]) -> None:
+        self._write("watches", watches)
+
+    def _write(self, key: str, value: Any) -> None:
+        data = {**self._read(), key: value}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")

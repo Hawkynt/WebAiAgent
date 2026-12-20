@@ -57,6 +57,9 @@ class Service:
     def set_schedule(self, schedule: dict[str, Any]) -> None:
         self.calls.append(("schedule", schedule))
 
+    def set_watch(self, repo: str, label: str, options: dict[str, Any]) -> None:
+        self.calls.append(("watch", (repo, label, options)))
+
     def resume(self, task_id: str, browser: str | None = None) -> None:
         self.calls.append(("resume", (task_id, browser) if browser else task_id))
 
@@ -218,6 +221,12 @@ def test_remove_and_remove_queued_reach_the_service_S3_5c(served: tuple[Service,
     call(port, "POST", "/api/tasks/t1/remove", {})
     call(port, "POST", "/api/remove-queued", {})
     assert service.calls == [("remove", "t1"), ("remove_queued", None)]
+
+
+def test_a_watch_reaches_the_service_S3_7(served: tuple[Service, int]) -> None:
+    service, port = served
+    call(port, "POST", "/api/watch", {"repo": "octo/widgets", "label": "web-ai", "options": {}})
+    assert service.calls == [("watch", ("octo/widgets", "web-ai", {}))]
 
 
 def test_the_schedule_reaches_the_service_U5b(served: tuple[Service, int]) -> None:

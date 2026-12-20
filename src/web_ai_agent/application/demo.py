@@ -111,12 +111,19 @@ class _Transcripts:
 class _Settings:
     def __init__(self) -> None:
         self.saved = Schedule(start="22:00", end="06:00", days=frozenset(range(5)))
+        self._watches: dict[str, Any] = {"octo/widgets": {"label": "web-ai", "options": {}}}
 
     def schedule(self) -> Schedule:
         return self.saved
 
     def save_schedule(self, schedule: Schedule) -> None:
         self.saved = schedule
+
+    def watches(self) -> dict[str, Any]:
+        return self._watches
+
+    def save_watches(self, watches: dict[str, Any]) -> None:
+        self._watches = dict(watches)
 
 
 class _Store:
@@ -155,6 +162,11 @@ class _Repos:
 class _GitHub:
     def issue_now(self, repo: str, number: int) -> IssueNow:
         return IssueNow(open=True)
+
+    def labelled_issues(
+        self, repo: str, label: str, etag: str | None
+    ) -> tuple[list[tuple[int, str]] | None, str | None]:
+        return None, etag  # the demo's watch finds nothing new
 
     def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
         return [

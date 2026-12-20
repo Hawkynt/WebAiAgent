@@ -38,6 +38,8 @@ class UiPort(Protocol):
 
     def set_schedule(self, data: dict[str, Any]) -> None: ...
 
+    def set_watch(self, repo: str, label: str, options: dict[str, Any]) -> None: ...
+
     def remove(self, task_id: str) -> None: ...
 
     def remove_queued(self) -> int: ...
@@ -180,6 +182,13 @@ def make_server(service: UiPort, port: int, html: str | None = None) -> Threadin
                     return {"ok": True}
                 if path == "/api/schedule":  # U5b
                     service.set_schedule(body)
+                    return {"ok": True}
+                if path == "/api/watch":  # S3.7
+                    service.set_watch(
+                        str(body.get("repo", "")),
+                        str(body.get("label") or ""),
+                        dict(body.get("options") or {}),
+                    )
                     return {"ok": True}
                 if path == "/api/remove-queued":  # S3.5c
                     return {"removed": service.remove_queued()}
