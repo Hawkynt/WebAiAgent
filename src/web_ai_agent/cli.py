@@ -127,6 +127,7 @@ def parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="show the tasks")
     status.add_argument("task", nargs="?")
+    status.add_argument("--json", action="store_true", help="show task status as JSON")
 
     answer = sub.add_parser("answer", help="answer a task's question")
     answer.add_argument("task")
@@ -266,6 +267,23 @@ def _supervise(
     mine = [store.load(i) for i in ids]
     _print(mine)
     return EXIT_OK if all(t.state is TaskState.DONE for t in mine) else EXIT_UNSETTLED
+
+
+def _status_record(t: Task) -> dict[str, object]:
+    """The public task status fields (S8.1), independent of the stored task schema."""
+    return {
+        "id": t.id,
+        "repo": t.repo,
+        "issue": t.issue,
+        "title": t.issue_title or None,
+        "state": t.state.value,
+        "reason": t.reason or None,
+        "pr": t.pr or None,
+        "chat": t.session_url or None,
+        "question": t.question or None,
+        "findings": list(t.findings),
+        "notes": list(t.notes),
+    }
 
 
 def _print(tasks: Sequence[Task]) -> None:
@@ -506,8 +524,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         case "ui":
             return _ui(args, store, lock, root)
         case "status":
-            tasks = [store.load(args.task)] if args.task else list(store.all())
-            _print(tasks)
+            if args.task is not None:
+                try:
+                    task = store.load(args.task)
+                except KeyError:
+                    print(f"no task {args.task}", file=sys.stderr)
+                    return EXIT_USAGE
+                if args.json:
+                    print(json.dumps(_status_record(task)))
+                else:
+                    _print([task])
+            else:
+                tasks = list(store.all())
+                if args.json:
+                    print(json.dumps([_status_record(t) for t in tasks]))
+                else:
+                    _print(tasks)
             return EXIT_OK
         case "cancel":
             control.cancel(store, args.task, time.time())
