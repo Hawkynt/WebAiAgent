@@ -87,6 +87,18 @@ class Decision:
     answer: str = ""
 
 
+_CONVERSATION = re.compile(  # §6.3, §6.7, §6.8: a conversation's own URL, per provider
+    r"^https://(chatgpt\.com/(?:g/[^/]+/)?c/(?!local-)[^/?#]+"
+    r"|gemini\.google\.com/app/[0-9a-f]+"
+    r"|claude\.ai/chat/[0-9a-f-]+)"
+)
+
+
+def is_conversation(url: str) -> bool:
+    """The URL is a conversation's own, one that can be opened again."""
+    return bool(_CONVERSATION.match(url))
+
+
 def _recovery(task: Task, can_retry: bool, why: str, limits: Limits) -> tuple[Task, Decision]:
     if task.recoveries >= limits.max_recoveries:
         return task, Decision(Act.FAIL, f"{why}; gave up after {task.recoveries} recoveries")
@@ -107,7 +119,7 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
 
     if o.look is not Look.LOADING and task.loading_since is not None:
         task = replace(task, loading_since=None)
-    if o.url and "/c/" in o.url and "/c/local-" not in o.url and o.url != task.session_url:
+    if o.url and is_conversation(o.url) and o.url != task.session_url:
         task = replace(task, session_url=o.url)
 
     match o.look:

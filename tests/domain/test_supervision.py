@@ -354,3 +354,14 @@ def test_after_three_waits_without_a_composer_the_task_fails_S5_11a() -> None:
     t = working(recoveries=L.max_recoveries, loading_since=T0, loading_waits=3)
     _, d = decide(t, obs(Look.LOADING), T0 + L.send_grace + 1, L)
     assert d.act is Act.FAIL
+
+
+def test_a_conversation_url_is_known_for_every_provider_S5_2() -> None:
+    from web_ai_agent.domain.supervision import is_conversation
+
+    assert is_conversation("https://chatgpt.com/c/68a1-ff")
+    assert not is_conversation("https://chatgpt.com/c/local-abc")
+    assert is_conversation("https://gemini.google.com/app/2e5db17a8e77b4a2")
+    assert not is_conversation("https://gemini.google.com/app")
+    assert is_conversation("https://claude.ai/chat/ae5295bc-54df-3a2a-bdd7-1d719e3509c7")
+    assert not is_conversation("https://claude.ai/new?incognito")

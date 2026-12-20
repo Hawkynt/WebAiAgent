@@ -67,6 +67,8 @@ def _where(task: Task) -> str:
 
 
 def _push(task: Task) -> str:
+    if task.patch:  # S3.8: the branch is pushed here, not by the chat
+        return f"I'll push the branch and open the pull request against {task.base} myself."
     if task.delivery is Delivery.FORK and task.fork:
         return (
             f"You cannot push to {task.repo}. Push your branch to the fork {task.fork} and open "
@@ -80,7 +82,12 @@ def _what(task: Task) -> str:
         return (
             f"Work on issue #{task.issue} of {task.repo}"
             + (f' ("{task.issue_title}")' if task.issue_title else "")
-            + ". Read the issue and all its comments with the GitHub connector first."
+            + ". Read the issue and all its comments "
+            + (
+                f"(https://github.com/{task.repo}/issues/{task.issue}) first."
+                if task.provider in ("gemini", "claude")
+                else "with the GitHub connector first."
+            )
         )
     return (
         f"Work on this issue for {task.repo} (it is not filed on GitHub):\n\n"
@@ -171,13 +178,29 @@ Status: stuck - why it cannot be done
 Status: working - what is left, if you have to stop before the patch is ready"""
 
 
+def _reading(task: Task) -> str:
+    """How the chat reads the repository (S3.3g, §6.7, §6.8)."""
+    if task.provider == "gemini":
+        return f"The repository {task.repo} is imported into this chat: read the code from there."
+    if task.provider == "claude":
+        return (
+            f"Read the code and the issue on GitHub through your web access: "
+            f"https://github.com/{task.repo}, the files raw from "
+            f"https://raw.githubusercontent.com/{task.repo}/{task.base}/<path>. If fetching "
+            "GitHub is refused for a while, wait a moment and try again."
+        )
+    return (
+        "Your GitHub connector can read here but not write: use it to read the code and the issue."
+    )
+
+
 def _connector(task: Task) -> str:
     if task.patch:  # S3.8
         return (
-            "Your GitHub connector can read here but not write: use it to read the code and the "
-            "issue, then give me the change as a `git format-patch` series against "
-            f"{task.base} in one code block, and I'll apply it, sign it, push the branch and open "
-            "the draft pull request myself."
+            _reading(task)
+            + f" Then give me the change as a `git format-patch` series against {task.base} in "
+            "one code block, and I'll apply it, sign it, push the branch and open the draft pull "
+            "request myself."
         )
     return (
         "Please use your GitHub connector for everything on GitHub: reading the code, the issue, "

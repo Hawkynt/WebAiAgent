@@ -22,9 +22,9 @@ owner has that browser's port switched on.
 | --- | --- |
 | **Task** | One unit of work: a repository, an issue, and the pull request that should come of it. |
 | **Issue** | What to do: a GitHub issue (`owner/repo#12`) or a **text issue**, a description given on the command line. |
-| **Provider** | A chat site WebAiAgent can steer: `chatgpt`. Each has a table of selectors (§6), a hypothesis about a third-party page. |
+| **Provider** | A chat site WebAiAgent can steer: `chatgpt`, `gemini` (gemini.google.com) or `claude` (claude.ai). Each has a table of selectors (§6), a hypothesis about a third-party page. |
 | **Session** | The chat a task runs in: one browser tab, one conversation, its URL once the provider has assigned one. |
-| **Connector** | The provider's own GitHub integration (ChatGPT: the *GitHub* app, attached to a message as `$github`). It acts with the owner's GitHub account. |
+| **Connector** | The provider's own way to read GitHub: ChatGPT's *GitHub* app, attached to a message as `$github`, acting with the owner's GitHub account; Gemini's *Code importieren* (a repository imported into the chat); Claude's web access to github.com. |
 | **Delivery** | Where the pull request comes from: `direct` (a branch in the repository itself) or `fork` (a branch in the owner's fork, the pull request against the upstream repository). |
 | **Work prompt** | The first message of a session: the issue, the method (SDD, BDD, DDD, TDD), the house rules, the delivery and the report format (§4). |
 | **Report** | The machine-readable block the provider ends every answer with (§4.3). |
@@ -48,6 +48,11 @@ owner has that browser's port switched on.
 - **S3.3a** A task may name the provider's **model** (`--model`, its name as the provider shows it,
   e.g. `GPT-6.2`) and **thinking** effort (`--thinking`: `instant`, `medium`, `high`). Unnamed, the
   provider's current choice stays.
+- **S3.3g** A task names its **provider** (`--provider`, the basket's provider): `chatgpt` (default),
+  `gemini` or `claude`. Gemini and Claude can read a repository but not push to it, so their tasks
+  always use **patch delivery** (S3.8). They support no project (S3.3b) and keep the provider's
+  current model (S3.3a): a task that names a project, a model or a thinking effort for them is
+  refused when it is made. Each provider is a session in a browser of its own key `(provider, browser)`.
 - **S3.3b** A task may name a ChatGPT **project** (`--project`, its name as the sidebar shows it); its
   chat is opened in that project. Unnamed, chats open outside any project. A project that is not
   found is **created** under that name (§6.5) and then entered; one that cannot be created fails the
@@ -354,6 +359,12 @@ Tabs are opened with `background: true` (AiShellExtension after 1.1.0): behind t
 without raising the browser window, so the browser is not pulled to the front with every task.
 An older extension ignores the argument and opens them in front.
 
+- **S6.1a In front for a moment.** Gemini and claude.ai ignore input to a tab in the background
+  (seen 2026-12-20: claude.ai drops typed text and opens no menu; Gemini opens no submenu). For
+  them, and only while they type a message or use a menu, the session's tab is brought to the front
+  (`activate`); afterwards the tab that was active before is activated again. Reading, waiting and
+  observing stay in the background. ChatGPT never needs the front.
+
 `eval` is not used: chat sites forbid it by their content security policy.
 
 ### 6.2 Selectors (ChatGPT)
@@ -488,6 +499,57 @@ the model — `GPT-6.2 Sol`: `Instant`, `Medium`, `High`, `Extra High`; `GPT-6.3
 (`role=menuitem`), which is not looked into. The thinking levels offered in the basket are `Instant`,
 `Light`, `Medium`, `High` and `Extra High`.
 
+### 6.7 Gemini
+
+Seen on gemini.google.com 2026-12-20 (German interface).
+
+| What | Selector |
+| --- | --- |
+| new chat | `https://gemini.google.com/app`; a conversation's URL is `/app/<hex id>` |
+| composer | `[data-test-id="prompt-input"]` (a Lexical editor; `type` works in the front) |
+| send / stop | `[data-test-id="send-button"]` / `[data-test-id="stop-button"]` (while it answers) |
+| prompt / answer | `[data-test-id="user-query"]` / `[data-test-id="model-response"]`, `data-turn-status=settled` when done |
+| answer's content | `[data-model-response-turn-id]`, whose value is the answer's id (the answer's own text leaves out the icon names) |
+| retry | `[data-testid="response-regenerate-button"]` |
+| upload menu | `button[aria-label^="Eingabemenü"]` opens a `[role="menu"]`; its third item (*Weitere Uploads*) a `[role="menu"][data-nested]` whose third item is *Code importieren* |
+| import dialog | `[role="dialog"] form input[type="url"]` for the repository URL, `[role="dialog"] form > button` *Importieren* |
+
+The **connector** is the import: the task's repository URL (`https://github.com/<repo>`) is imported
+into the new chat before the work prompt is sent. Gemini's default model cannot open a GitHub URL by
+itself (asked 2026-12-20, it answered it could not read the file). On first use Gemini asks
+*Mit GitHub verknüpfen?* (link the owner's GitHub account, needed only for private repositories):
+that is the owner's decision, never clicked; while it is open the import fails with "Gemini asks to
+link GitHub: answer it once in the browser". Gemini keeps only the newest exchange in the page
+(2026-12-20), so its copied conversation (S3.3d) holds that exchange only.
+
+### 6.8 Claude
+
+Seen on claude.ai 2026-12-20 (German interface).
+
+| What | Selector |
+| --- | --- |
+| new chat | `https://claude.ai/new`; a conversation's URL is `/chat/<uuid>` |
+| composer | `[data-testid="chat-input"]` (tiptap ProseMirror; `type` with `clear` works in the front) |
+| send | `[data-testid="chat-input-send"]` |
+| rows | `[data-testid="transcript-row"][data-index=<k>]`, counted from 0; the newest answer is the one in the highest row (`[data-last-message=true]` comes seconds late, 2026-12-20) |
+| answer | `[data-testid="assistant-message"]`, `data-is-streaming=true` while it answers; its text is that of `[data-reply-words]` |
+| prompt | `[data-testid="user-message"]` |
+| retry | `[data-testid="action-bar-retry"]` |
+| conversation | `[data-testid="transcript-list"]` |
+
+After the first message of a new chat the page can stay without its conversation, though Claude
+answers (2026-12-20, until reloaded): after sending, the conversation is waited for 10 s and the tab
+reloaded once when it does not come.
+
+The attach menu (`[data-testid="chat-input-attach"]`) does not open on a synthetic click even in
+the front (2026-12-20), so no connector is attached: Claude reads public repositories on github.com
+through its web access, which its fetch service sometimes refuses for a while ("reached its limit
+for GitHub", seen 2026-12-20); the work prompt asks it to retry then. Private repositories are not
+supported for Claude.
+
+For both, **archive and delete are not supported yet**: a settled task's chat is kept and a note
+says so (S3.3c); its tab is still closed and its conversation copied.
+
 ### 6.6 Transcript (ChatGPT)
 
 Seen on chatgpt.com 2026-12-14. Each `[data-virtualized-turn]` holds a `[data-turn-transcript]` whose
@@ -621,8 +683,9 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
 - **U4a Work is instant.** A repository's push right, default branch and fork are asked of GitHub
   once and kept for 10 minutes, not once per basket item: forty issues of one repository become
   forty queued tasks in about the time of one.
-- **U4 Work.** The basket's options — browser, model, thinking, project, cleanup, parking, fork, ready —
-  apply to all its items. With several browsers connected a browser must be chosen: *Work* is
+- **U4 Work.** The basket's options — chat (provider), browser, model, thinking, project, cleanup,
+  parking, fork, ready — apply to all its items. Choosing Gemini or Claude empties and locks model,
+  thinking and project and ticks the patch option for good (S3.3g). With several browsers connected a browser must be chosen: *Work* is
   refused without one, and the page remembers the last choice. The project field is a dropdown that
   can be typed into: it lists the chosen browser's ChatGPT projects (read from the sidebar, §6.5)
   and the ones used before, filters while typing, and a new name is created when the first task

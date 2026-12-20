@@ -62,8 +62,9 @@ class Chat(Protocol):
     def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
         """Pick the provider's model and thinking effort; None keeps the current choice."""
 
-    def attach_connector(self, tab: int, say: str) -> None:
-        """Attach the GitHub connector to the message being written."""
+    def attach_connector(self, tab: int, say: str, repo: str = "") -> None:
+        """Attach the GitHub connector to the message being written; `repo` is the repository
+        a provider imports into the chat (Gemini, §6.7)."""
 
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         """Write the text into the composer and send it."""

@@ -16,6 +16,8 @@ from typing import Any
 from . import __version__
 from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
+from .adapters.claude import Claude
+from .adapters.gemini import Gemini
 from .adapters.github import GhCli
 from .adapters.localtests import LocalRunner
 from .adapters.patches import GitPatches
@@ -79,6 +81,12 @@ def _task_options(p: argparse.ArgumentParser) -> None:
         "--patch",
         action="store_true",
         help="the chat sends a patch; WebAiAgent signs, pushes and opens the pull request (S3.8)",
+    )
+    p.add_argument(
+        "--provider",
+        choices=("chatgpt", "gemini", "claude"),
+        default="chatgpt",
+        help="the chat site that does the work (S3.3g); gemini and claude deliver a patch",
     )
     p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
     p.add_argument(
@@ -233,6 +241,7 @@ def _browser(args: argparse.Namespace) -> str | None:
 
 def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
     return WorkOptions(
+        provider=getattr(args, "provider", "chatgpt"),
         browser=browser,
         fork=args.fork,
         ready=args.ready,
@@ -269,13 +278,19 @@ def _tasks_for_run(gh: GitHub, args: argparse.Namespace, browser: str | None) ->
 
 
 def _chats(port: int) -> Callable[[Task], Chat]:
-    """One ChatGPT adapter per browser a task names."""
-    chats: dict[str | None, Chat] = {}
+    """One adapter per provider and browser a task names (S3.3g)."""
+    kinds: dict[str, Callable[[Bridge], Chat]] = {
+        "chatgpt": ChatGpt,
+        "gemini": Gemini,
+        "claude": Claude,
+    }
+    chats: dict[tuple[str, str | None], Chat] = {}
 
     def chat_for(t: Task) -> Chat:
-        if t.browser not in chats:
-            chats[t.browser] = ChatGpt(Bridge(port=port, browser=t.browser))
-        return chats[t.browser]
+        key = (t.provider, t.browser)
+        if key not in chats:
+            chats[key] = kinds.get(t.provider, ChatGpt)(Bridge(port=port, browser=t.browser))
+        return chats[key]
 
     return chat_for
 
@@ -684,15 +699,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         case "run" | "issues":
             gh = GhCli()
             browser = _browser(args)
-            if args.command == "run":
-                tasks = _tasks_for_run(gh, args, browser)
-            else:
-                repo = parse_repo(args.repo)
-                make, options = TaskFactory(gh, time.time), _options(args, browser)
-                tasks = [
-                    make.for_issue(repo, n, options, title)
-                    for n, title in gh.open_issues(repo, args.label, args.limit)
-                ]
+            try:
+                if args.command == "run":
+                    tasks = _tasks_for_run(gh, args, browser)
+                else:
+                    repo = parse_repo(args.repo)
+                    make, options = TaskFactory(gh, time.time), _options(args, browser)
+                    tasks = [
+                        make.for_issue(repo, n, options, title)
+                        for n, title in gh.open_issues(repo, args.label, args.limit)
+                    ]
+            except ValueError as e:  # S3.3g: an option the provider cannot do
+                raise SystemExit(str(e)) from e
                 if not tasks:
                     print("no open issue without a pull request")
                     return EXIT_OK
