@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from .task import Delivery, Task
 
 _PREFIX = re.compile(r"^[+\-*#!] \S")
-_AI = re.compile(
+_ATTRIBUTION = re.compile(
     r"co-authored-by:[^\n]*(chatgpt|openai|codex|claude|anthropic|copilot|gemini|\bai\b)"
-    r"|generated (with|by)\b"
-    r"|\b(chatgpt|openai|codex|claude|copilot|gemini)\b",
+    r"|generated (with|by)\b",
     re.IGNORECASE,
 )
+_TERM = re.compile(r"\b(chatgpt|openai|codex|claude|copilot|gemini)\b", re.IGNORECASE)
 _TEST = re.compile(r"test|spec", re.IGNORECASE)
 
 
@@ -83,6 +83,7 @@ def review(pr: PullRequestFacts, task: Task) -> ReviewResult:
                     f"commit {c.sha[:7]} subject {c.subject!r} does not start with + - * # ! "
                     "and a space"
                 )
+    allowed = {term.casefold() for term in task.allowed_terms}
     traces = [
         where
         for where, text in (
@@ -91,11 +92,12 @@ def review(pr: PullRequestFacts, task: Task) -> ReviewResult:
             ("branch", pr.head_branch),
             *((f"commit {c.sha[:7]}", c.message) for c in pr.commits),
         )
-        if _AI.search(text)
+        if _ATTRIBUTION.search(text)
+        or any(m.group().casefold() not in allowed for m in _TERM.finditer(text))
     ]
     if traces:
         blocking.append(
-            "remove every AI trace (assistant names, Co-Authored-By, 'Generated with') "
+            "remove prohibited AI traces (unallowed names, Co-Authored-By, 'Generated with') "
             "from: " + ", ".join(traces)
         )
     if pr.files and not any(_TEST.search(f) for f in pr.files):

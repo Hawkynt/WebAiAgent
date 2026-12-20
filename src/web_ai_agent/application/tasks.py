@@ -25,6 +25,7 @@ class WorkOptions:
     base: str | None = None
     chat_url: str | None = None
     commit_style: str = "house"
+    allowed_terms: tuple[str, ...] = ()  # S7.3
     model: str | None = None
     thinking: str | None = None
     project: str | None = None
@@ -85,6 +86,7 @@ class TaskFactory:
             chat_url=options.chat_url,
             ready_when_done=options.ready,
             commit_style=options.commit_style,
+            allowed_terms=options.allowed_terms,
             model=options.model,
             thinking=options.thinking,
             project=options.project,

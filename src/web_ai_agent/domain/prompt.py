@@ -95,6 +95,13 @@ def work_prompt(task: Task) -> str:
         if task.issue
         else "restates the issue in one line"
     )
+    term_exception = ""
+    if task.allowed_terms:
+        terms = ", ".join(repr(term) for term in task.allowed_terms)
+        term_exception = (
+            f" As an exception to this default, ordinary mentions of {terms} are allowed; "
+            "attribution is still forbidden."
+        )
     return f"""\
 Hi! Could you take on an issue for me? I'd like one pull request that fully resolves it, ready for \
 review.
@@ -120,7 +127,7 @@ My defaults, unless the repository's guides say otherwise:
 - Commit subjects start with one of `+` added, `-` removed, `*` changed, `#` bug fixed, `!` critical \
 to-do, then a space; one concern a commit; no prose paragraphs in commit messages.
 - No trace of an AI anywhere: no Co-Authored-By line naming an AI, no "Generated with" footer, no \
-mention of an assistant in branch names, commits, code, the pull request title or body.
+mention of an assistant in branch names, commits, code, the pull request title or body.{term_exception}
 - Open the pull request as a draft. Its body {link} and lists what was done as short lines with \
 the same prefixes.
 

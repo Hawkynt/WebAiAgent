@@ -1,12 +1,14 @@
-"""SPEC §8, §9 U0 — how the command line starts the page; the status command's output (S8.1)."""
+"""SPEC §7, §8, §9 U0 — the command line: starting the page, status output (S8.1), allowed terms."""
 
 import json
 from pathlib import Path
 
 import pytest
 
+from tests.application.fakes import FakeGitHub
 from web_ai_agent.adapters.store import FileStore
-from web_ai_agent.cli import main, parse_args, parser
+from web_ai_agent.application.tasks import TaskFactory
+from web_ai_agent.cli import _options, _tasks_for_run, main, parse_args, parser
 from web_ai_agent.domain.task import Task, TaskState
 
 
@@ -152,3 +154,39 @@ def test_s8_1_given_task_when_plain_status_then_existing_output(
         "    note: a note\n"
     )
     assert captured.err == ""
+
+
+def test_s7_3_run_assigns_repeatable_allowed_terms_to_each_new_task() -> None:
+    args = parser().parse_args(
+        [
+            "run",
+            "octo/widgets#12",
+            "octo/other#13",
+            "--allow-term",
+            "ChatGPT",
+            "--allow-term",
+            "Gemini",
+        ]
+    )
+    tasks = _tasks_for_run(FakeGitHub(), args, None)
+    assert len(tasks) == 2
+    assert all(t.allowed_terms == ("ChatGPT", "Gemini") for t in tasks)
+
+
+def test_s7_3_issues_assigns_allowed_terms_to_new_tasks() -> None:
+    args = parser().parse_args(["issues", "octo/widgets", "--allow-term", "ChatGPT"])
+    task = TaskFactory(FakeGitHub(), lambda: 0.0).for_issue(
+        "octo/widgets", 12, _options(args, None)
+    )
+    assert task.allowed_terms == ("ChatGPT",)
+
+
+def test_s7_3_allowed_terms_survive_json_and_old_tasks_default_to_no_exceptions() -> None:
+    args = parser().parse_args(["run", "octo/widgets#12", "--allow-term", "ChatGPT"])
+    task = _tasks_for_run(FakeGitHub(), args, None)[0]
+    saved = json.loads(json.dumps(task.to_dict()))
+    assert Task.from_dict(saved) == task
+    del saved["allowed_terms"]
+    assert Task.from_dict(saved).allowed_terms == ()
+    default_args = parser().parse_args(["run", "octo/widgets#12"])
+    assert _tasks_for_run(FakeGitHub(), default_args, None)[0].allowed_terms == ()

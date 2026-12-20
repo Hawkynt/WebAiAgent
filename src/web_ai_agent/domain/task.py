@@ -94,6 +94,7 @@ class Task:
     park: bool = False  # S3.3f: close the tab while the answer runs (S5.13)
     ready_when_done: bool = False
     commit_style: str = "house"
+    allowed_terms: tuple[str, ...] = ()
 
     state: TaskState = TaskState.QUEUED
     paused_from: TaskState | None = None
@@ -226,7 +227,7 @@ class Task:
         if d.get("paused_from"):
             d["paused_from"] = TaskState(d["paused_from"])
         d["history"] = tuple(Event(**e) for e in d.get("history", ()))
-        for key in ("findings", "notes"):
+        for key in ("findings", "notes", "allowed_terms"):
             d[key] = tuple(d.get(key, ()))
         d["checks"] = tuple(d.get("checks", (0, 0, 0)))
         known = Task.__dataclass_fields__

@@ -170,3 +170,15 @@ def test_a_retried_task_with_a_pull_request_continues_it_S3_5a() -> None:
     text = work_prompt(replace(ISSUE_TASK, pr=pr))
     assert pr in text and "instead of opening another" in text
     assert "instead of opening another" not in work_prompt(ISSUE_TASK)
+
+
+def test_s7_3_work_prompt_explains_the_default_naming_exception() -> None:
+    from dataclasses import replace
+
+    task = replace(ISSUE_TASK, allowed_terms=("ChatGPT", "Gemini"))
+    p = work_prompt(task)
+    assert "ordinary mentions" in p
+    assert "ChatGPT" in p and "Gemini" in p
+    assert "attribution" in p
+    assert "they win" in p
+    assert "ordinary mentions" not in work_prompt(ISSUE_TASK)
