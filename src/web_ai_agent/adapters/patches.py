@@ -4,7 +4,6 @@ the owner, push the branch (never forced) and open the draft pull request."""
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -12,8 +11,10 @@ from pathlib import Path
 from ..domain.patch import is_series, own_series, subject_of
 from ..domain.task import Task
 from ..ports import Delivered, PatchRejected, SigningFailed
+from .localtests import remove_tree
 
 Gh = Callable[[list[str]], str]  # gh arguments -> its standard output
+RAW = ("--config", "core.autocrlf=false")  # the repository's own line endings, as patches have
 
 
 def run_gh(args: list[str]) -> str:
@@ -60,18 +61,18 @@ class GitPatches:
 
     def deliver(self, task: Task, patch: str, summary: str) -> Delivered:
         where = self.root / f"{task.id}-patch"
-        shutil.rmtree(where, ignore_errors=True)
+        remove_tree(where)
         name, email = self.identity()
         try:
             if task.pr:  # S3.8: later rounds go on top of the pull request's head branch
                 head = json.loads(self.gh(["pr", "view", task.pr, "--json", "headRefName"]))
                 branch, ref = head["headRefName"], head["headRefName"]
                 self._git(
-                    None, "clone", "--branch", branch, self.remote(task.head_repo), str(where)
+                    None, "clone", *RAW, "--branch", branch, self.remote(task.head_repo), str(where)
                 )
             else:
                 branch, ref = task.branch_hint, task.base
-                self._git(None, "clone", "--branch", ref, self.remote(task.repo), str(where))
+                self._git(None, "clone", *RAW, "--branch", ref, self.remote(task.repo), str(where))
                 self._git(where, "checkout", "-b", branch)
             at = self._git(where, "rev-parse", "HEAD").strip()
             file = where / ".git" / "chat.patch"
@@ -98,7 +99,7 @@ class GitPatches:
             url = task.pr or self._open(task, where, at, branch)
             return Delivered(pr=url, branch=branch, head=new)
         finally:
-            shutil.rmtree(where, ignore_errors=True)
+            remove_tree(where)
 
     def _open(self, task: Task, where: Path, at: str, branch: str) -> str:
         subjects = self._git(where, "log", "--reverse", "--format=%s", f"{at}..HEAD").splitlines()
