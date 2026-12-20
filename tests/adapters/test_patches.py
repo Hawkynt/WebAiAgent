@@ -37,7 +37,7 @@ def origin(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     work = tmp_path / "seed"
     subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True, capture_output=True)
-    (work / "x.txt").write_text("a\n")
+    (work / "x.txt").write_bytes(b"a\n")
     git(work, "checkout", "-q", "-b", "main")
     git(work, "add", ".")
     git(work, "commit", "-q", "-m", "+ x")
@@ -48,7 +48,7 @@ def origin(tmp_path: Path) -> Path:
 def series(tmp_path: Path, origin: Path, content: str = "b\n") -> str:
     work = tmp_path / "chat"
     subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True, capture_output=True)
-    (work / "x.txt").write_text(content)
+    (work / "x.txt").write_bytes(content.encode())
     git(work, "commit", "-q", "-am", "* x says b")
     return git(work, "format-patch", "-1", "--stdout")
 
@@ -129,7 +129,7 @@ def test_a_later_round_goes_on_top_of_the_pull_requests_branch_S3_8(
     git(work, "checkout", "-q", "-b", "next", "origin/main")
     git(work, "fetch", "-q", "origin")
     git(work, "reset", "-q", "--hard", f"origin/{first.branch}")
-    (work / "y.txt").write_text("y\n")
+    (work / "y.txt").write_bytes(b"y\n")
     git(work, "add", "y.txt")
     git(work, "commit", "-q", "-m", "+ y")
     more = git(work, "format-patch", "-1", "--stdout")

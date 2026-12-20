@@ -79,13 +79,13 @@ class GitPatches:
             sign = ["-S"] if self.sign else []
             ident = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
             if is_series(patch):
-                file.write_text(own_series(patch, name, email))
+                file.write_bytes(own_series(patch, name, email).encode())
                 done = self._try(where, *ident, "am", "-3", *sign, str(file))
                 if done.returncode != 0:
                     self._try(where, "am", "--abort")
                     self._rejected(done, ref, at)
             else:
-                file.write_text(patch)
+                file.write_bytes(patch.encode())
                 done = self._try(where, "apply", "--3way", "--index", str(file))
                 if done.returncode != 0:
                     self._rejected(done, ref, at)
