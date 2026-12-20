@@ -8,11 +8,11 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from ..ports import BridgeUnreachable, ChatError, TabMissing
+from ..ports import BridgeUnreachable, ChatError, NoBrowserChosen, TabMissing
 
 _TAB_MISSING = re.compile(r"no tab with id|invalid tab id", re.IGNORECASE)
 _UNREACHABLE = re.compile(
-    r"is not connected|is the port switched on|several browsers are connected|port closed",
+    r"is not connected|is the port switched on|port closed",
     re.IGNORECASE,
 )
 
@@ -45,6 +45,8 @@ class Bridge:
             text = str(error)
             if _TAB_MISSING.search(text):
                 raise TabMissing(text)
+            if "several browsers are connected" in text.lower():
+                raise NoBrowserChosen(text)
             if _UNREACHABLE.search(text):
                 raise BridgeUnreachable(text)
             raise ChatError(text)

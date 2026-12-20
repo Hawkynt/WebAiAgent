@@ -1,10 +1,159 @@
-"""SPEC §7 — task-scoped term exceptions from the command line."""
+"""SPEC §7, §8, §9 U0 — the command line: starting the page, status output (S8.1), allowed terms."""
 
 import json
+from pathlib import Path
+
+import pytest
 
 from tests.application.fakes import FakeGitHub
-from web_ai_agent.cli import _new_task, _tasks_for_run, parser
-from web_ai_agent.domain.task import Task
+from web_ai_agent.adapters.store import FileStore
+from web_ai_agent.application.tasks import TaskFactory
+from web_ai_agent.cli import _options, _tasks_for_run, main, parse_args, parser
+from web_ai_agent.domain.task import Task, TaskState
+
+
+def test_no_command_starts_the_page_and_opens_it_U0() -> None:
+    args = parse_args([])
+    assert args.command == "ui"
+    assert not args.no_open
+
+
+def test_global_options_survive_the_implied_ui() -> None:
+    args = parse_args(["--state-dir", "/x"])
+    assert args.command == "ui" and Path(args.state_dir) == Path("/x")  # \\x on Windows
+
+
+def test_the_pages_own_options_work_without_naming_it() -> None:
+    args = parse_args(["--state-dir", "/x", "--parallel", "5", "--no-open"])
+    assert args.command == "ui" and args.parallel == 5 and args.no_open
+
+
+def test_ui_opens_the_page_unless_told_not_to() -> None:
+    assert not parse_args(["ui"]).no_open
+    assert parse_args(["ui", "--no-open"]).no_open
+    assert not parse_args(["ui", "--open"]).no_open  # the old flag still parses
+
+
+def test_supervising_commands_bring_the_page_along_U0() -> None:
+    for argv in (["run", "o/r#1"], ["issues", "o/r"], ["resume"], ["answer", "t1", "B"]):
+        args = parse_args(argv)
+        assert args.ui_port == 8766 and not args.no_ui, argv
+    assert parse_args(["resume", "--no-ui", "--ui-port", "9000"]).no_ui
+
+
+def test_the_parser_still_lists_every_command() -> None:
+    text = parser().format_help()
+    for name in ("run", "issues", "status", "answer", "resume", "cancel", "retry", "ui", "doctor"):
+        assert name in text
+
+
+@pytest.fixture
+def state_dir(tmp_path: Path) -> Path:
+    store = FileStore(tmp_path)
+    store.save(Task(id="tsecond", repo="owner/repo", created_at=2))
+    store.save(
+        Task(
+            id="tfirst",
+            repo="owner/repo",
+            created_at=1,
+            issue=12,
+            issue_title="Status output",
+            state=TaskState.NEEDS_INPUT,
+            reason="waiting for input",
+            pr="https://github.com/owner/repo/pull/13",
+            session_url="https://example.com/session",
+            chat_url="https://example.com/project",
+            question="Which option?",
+            findings=("first finding", "second finding"),
+            notes=("a note",),
+        )
+    )
+    return tmp_path
+
+
+FIRST = {
+    "id": "tfirst",
+    "repo": "owner/repo",
+    "issue": 12,
+    "title": "Status output",
+    "state": "needs-input",
+    "reason": "waiting for input",
+    "pr": "https://github.com/owner/repo/pull/13",
+    "chat": "https://example.com/session",
+    "question": "Which option?",
+    "findings": ["first finding", "second finding"],
+    "notes": ["a note"],
+}
+
+SECOND = {
+    "id": "tsecond",
+    "repo": "owner/repo",
+    "issue": None,
+    "title": None,
+    "state": "queued",
+    "reason": None,
+    "pr": None,
+    "chat": None,
+    "question": None,
+    "findings": [],
+    "notes": [],
+}
+
+
+def test_s8_1_given_tasks_when_json_status_then_array_in_store_order(
+    state_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == [FIRST, SECOND]
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("args", [("tfirst", "--json"), ("--json", "tfirst")])
+def test_s8_1_given_task_id_when_json_status_then_one_object(
+    state_dir: Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", *args]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == FIRST
+    assert captured.err == ""
+
+
+def test_s8_1_given_empty_store_when_json_status_then_empty_array(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(tmp_path), "status", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == []
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("options", [(), ("--json",)])
+def test_s8_1_given_unknown_id_when_status_then_usage_error(
+    state_dir: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "tmissing", *options]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "tmissing" in captured.err
+
+
+def test_s8_1_given_task_when_plain_status_then_existing_output(
+    state_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--state-dir", str(state_dir), "status", "tfirst"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "tfirst  needs-input  owner/repo#12\n"
+        "    pr: https://github.com/owner/repo/pull/13\n"
+        "    chat: https://example.com/session\n"
+        "    why: waiting for input\n"
+        "    question: Which option?\n"
+        "    finding: first finding\n"
+        "    finding: second finding\n"
+        "    note: a note\n"
+    )
+    assert captured.err == ""
 
 
 def test_s7_3_run_assigns_repeatable_allowed_terms_to_each_new_task() -> None:
@@ -26,7 +175,9 @@ def test_s7_3_run_assigns_repeatable_allowed_terms_to_each_new_task() -> None:
 
 def test_s7_3_issues_assigns_allowed_terms_to_new_tasks() -> None:
     args = parser().parse_args(["issues", "octo/widgets", "--allow-term", "ChatGPT"])
-    task = _new_task(FakeGitHub(), args, "octo/widgets", None, issue=12)
+    task = TaskFactory(FakeGitHub(), lambda: 0.0).for_issue(
+        "octo/widgets", 12, _options(args, None)
+    )
     assert task.allowed_terms == ("ChatGPT",)
 
 

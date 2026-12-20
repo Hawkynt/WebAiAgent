@@ -1,0 +1,69 @@
+name: Generate
+
+# Takes the README's screenshots from the demo on every push to a working branch and commits the
+# changed images straight back onto that branch (SPEC §9 U7a). The commits go through the contents
+# API, so GitHub signs them, and they cannot trigger another push workflow. The page's clock is
+# frozen, so an unchanged page commits nothing.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: python -m playwright install --with-deps chromium
+      - run: webaiagent ui --demo --screenshots screenshots
+      - name: Check the screenshots
+        run: |
+          for file in main basket answer dark conversation schedule menu; do
+            path="screenshots/$file.png"
+            test -f "$path" || { echo "missing $path"; exit 1; }
+            test "$(stat -c %s "$path")" -gt 10000 || { echo "implausibly small $path"; exit 1; }
+          done
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/main.png
+          message: '* refresh the main screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/basket.png
+          message: '* refresh the basket screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/answer.png
+          message: '* refresh the answer screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/dark.png
+          message: '* refresh the dark screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/conversation.png
+          message: '* refresh the conversation screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/schedule.png
+          message: '* refresh the schedule screenshot'
+      - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
+        with:
+          file: screenshots/menu.png
+          message: '* refresh the menu screenshot'

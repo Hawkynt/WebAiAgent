@@ -7,8 +7,11 @@ import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
-from ..domain.task import Task
+from ..domain.schedule import Schedule
+from ..domain.task import Task, parse_repo
+from ..domain.transcript import Entry, from_json, to_json
 
 
 def state_dir() -> Path:
@@ -40,6 +43,38 @@ class FileStore:
                 tasks.append(Task.from_dict(json.loads(path.read_text(encoding="utf-8"))))
         yield from sorted(tasks, key=lambda t: t.created_at)
 
+    def delete(self, task_id: str) -> None:
+        """S3.5c."""
+        (self.root / f"{task_id}.json").unlink(missing_ok=True)
+
+
+class TranscriptStore:
+    """Copies of conversations (S3.3d), one JSON file a task."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = (root or state_dir()) / "transcripts"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, task_id: str) -> Path:
+        if not task_id.isalnum():
+            raise KeyError(f"no task {task_id}")
+        return self.root / f"{task_id}.json"
+
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        path = self._path(task_id)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(to_json(entries), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        path = self._path(task_id)
+        if not path.exists():
+            return None
+        return from_json(json.loads(path.read_text(encoding="utf-8")))
+
+    def has(self, task_id: str) -> bool:
+        return self._path(task_id).exists()
+
 
 class Lock:
     """One supervisor per state directory: a file holding the owner's pid."""
@@ -70,3 +105,56 @@ class Lock:
     def release(self) -> None:
         if self.holder() == os.getpid():
             self.path.unlink(missing_ok=True)
+
+
+class RepoList:
+    """The repositories the UI offers (SPEC §9 U1), in `<state dir>/repos.json`."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "repos.json"
+
+    def all(self) -> list[str]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return sorted({str(r) for r in data}, key=str.lower)
+
+    def _write(self, repos: list[str]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(set(repos), key=str.lower), indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def add(self, repo: str) -> None:
+        self._write([*self.all(), parse_repo(repo.strip())])
+
+    def remove(self, repo: str) -> None:
+        self._write([r for r in self.all() if r != repo])
+
+
+class Settings:
+    """The owner's settings the page changes (SPEC §9 U5b), in `<state dir>/settings.json`."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "settings.json"
+
+    def _read(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def schedule(self) -> Schedule:
+        try:
+            return Schedule.from_dict(self._read().get("schedule") or {})
+        except (ValueError, TypeError):
+            return Schedule()
+
+    def save_schedule(self, schedule: Schedule) -> None:
+        data = {**self._read(), "schedule": schedule.to_dict()}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
