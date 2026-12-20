@@ -213,6 +213,18 @@
   .tile .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
   .tile .ring { float: right; }
   .chart svg { width: 100%; height: 205px; display: block; }
+  /* U12: models */
+  .models { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 1000px) { .models { grid-template-columns: 1fr; } }
+  #model-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #model-table th, #model-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  #model-table th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  #model-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  #model-table .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  #model-table .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--c-green); vertical-align: middle; margin-left: 6px; opacity: .8; }
+  .range { display: inline-flex; gap: 2px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .range button { border: 1px solid var(--line); background: var(--bg); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: pointer; font: inherit; }
+  .range button.on { background: var(--accent, #4f6bed); color: #fff; border-color: transparent; }
   .chart .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
   .chart .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
   .steps { display: flex; gap: 14px; align-items: center; justify-content: center; padding: 18px 8px; flex-wrap: wrap; }
@@ -389,6 +401,25 @@
       </table>
       <div class="empty" id="no-tasks">No tasks yet: pick issues, put them in the basket and press Work.</div>
     </div>
+  </section>
+
+  <section class="card wide" id="models-card">
+    <h2><span class="grow">Models <span class="muted small" style="text-transform:none;letter-spacing:0;font-weight:400">— how each model did, from every task that ever finished</span></span>
+      <span class="range" id="models-range" role="group" aria-label="Time range">
+        <button data-w="30">30 days</button><button data-w="90">90 days</button><button data-w="365">1 year</button><button data-w="all">all</button></span></h2>
+    <div class="models">
+      <table id="model-table"><thead><tr>
+        <th>Model</th><th class="num" title="Tasks that finished">Runs</th><th class="num" title="Done of done and failed; skipped issues count for neither">Success</th>
+        <th class="num" title="Median time of a done task, from its chat opening to its reviewed pull request">Median</th>
+        <th class="num" title="Review rounds a task needed on average: how often its pull request went back into the chat">Reviews</th>
+        <th class="num" title="How often a task had to be told to go on, on average">Nudges</th><th title="When the model was last used">Last</th>
+      </tr></thead><tbody></tbody></table>
+      <div class="chart">
+        <h2><span class="grow">Success over 4 weeks, week by week</span></h2>
+        <svg id="models-chart" viewBox="0 0 480 205" preserveAspectRatio="none" role="img" aria-label="Weekly success rate per model"></svg>
+      </div>
+    </div>
+    <div class="empty" id="no-models" hidden>No finished tasks yet: each one that finishes is kept here for good.</div>
   </section>
 </main>
 
@@ -1127,6 +1158,62 @@ function drawChart(hours) {
   $("chart").replaceChildren(...parts);
 }
 
+// U12: models, from the ledger (domain `usage`).
+let modelsWindow = localStorage.getItem("models-window") || "90";
+for (const b of document.querySelectorAll("#models-range button"))
+  b.addEventListener("click", () => { modelsWindow = b.dataset.w; localStorage.setItem("models-window", modelsWindow); renderModels(); });
+function ago(ts) {
+  const d = (Date.now() / 1000 - ts) / 86400;
+  return d < 1 ? "today" : d < 2 ? "yesterday" : Math.round(d) + " days ago";
+}
+function renderModels() {
+  const m = state.models;
+  if (!m) return;
+  for (const b of document.querySelectorAll("#models-range button")) b.classList.toggle("on", b.dataset.w === modelsWindow);
+  const rows = m.windows[modelsWindow] || [];
+  const any = Object.values(m.windows).some((w) => w.length);
+  $("no-models").hidden = any;
+  $("models-card").querySelector(".models").hidden = !any;
+  $("model-table").tBodies[0].replaceChildren(...(rows.length ? rows.map((r) => el("tr", {},
+    el("td", { title: r.model }, el("span", { class: "dot", style: "background:" + r.colour }), r.model),
+    el("td", { class: "num", title: r.done + " done, " + r.failed + " failed, " + r.skipped + " skipped" }, String(r.runs)),
+    el("td", { class: "num" }, r.success == null ? "–" : r.success + "%",
+      r.success == null ? "" : el("span", { class: "bar", style: "width:" + Math.max(2, r.success * 0.4) + "px" })),
+    el("td", { class: "num" }, r.median_minutes == null ? "–" : r.median_minutes + " min"),
+    el("td", { class: "num" }, String(r.reviews_per_run)),
+    el("td", { class: "num" }, String(r.nudges_per_run)),
+    el("td", { title: new Date(r.last * 1000).toLocaleString() }, ago(r.last)))) :
+    [el("tr", {}, el("td", { colspan: 7, class: "muted" }, "Nothing finished in this time range."))]));
+  drawModelsChart(m.weekly);
+}
+function drawModelsChart(w) {
+  const svgNs = "http://www.w3.org/2000/svg", W = 480, H = 205, top = 8, bottom = 18, left = 36;
+  const make = (tag, a, text) => { const n = document.createElementNS(svgNs, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); if (text != null) n.textContent = text; return n; };
+  const n = w.weeks.length, x = (i) => left + (W - left - 6) * (i + 0.5) / n, y = (p) => H - bottom - (H - top - bottom) * p / 100;
+  const parts = [];
+  for (const p of [0, 50, 100]) {
+    parts.push(make("line", { x1: left, x2: W, y1: y(p), y2: y(p), stroke: "var(--line)", "stroke-width": 1 }));
+    parts.push(make("text", { x: left - 4, y: y(p) + 3, "font-size": 10, fill: "var(--muted)", "text-anchor": "end" }, p + "%"));
+  }
+  for (const [model, points] of Object.entries(w.series)) {
+    const colour = w.colours[model];
+    let d = "";
+    points.forEach((p, i) => { if (p) d += (d && points[i - 1] ? " L" : " M") + x(i).toFixed(1) + " " + y(p.success).toFixed(1); });
+    if (d) parts.push(make("path", { d: d.trim(), fill: "none", stroke: colour, "stroke-width": 2, "stroke-linejoin": "round" }));
+    points.forEach((p, i) => {
+      if (!p) return;
+      const c = make("circle", { cx: x(i), cy: y(p.success), r: 3.5, fill: colour });
+      c.append(make("title", {}, model + "\nweek of " + new Date(w.weeks[i] * 1000).toLocaleDateString() + " and the 3 weeks before: " + p.success + "% of " + p.runs + " runs"));
+      parts.push(c);
+    });
+  }
+  for (const [i, t] of [[0, "26 weeks ago"], [n - 1, "this week"]])
+    parts.push(make("text", { x: x(i), y: H - 4, "font-size": 10, fill: "var(--muted)", "text-anchor": i ? "end" : "start" }, t));
+  if (!Object.values(w.series).some((pts) => pts.some(Boolean)))
+    parts.push(make("text", { x: W / 2, y: H / 2, "font-size": 12, fill: "var(--muted)", "text-anchor": "middle" }, "a week shows once it has 3 finished runs"));
+  $("models-chart").replaceChildren(...parts);
+}
+
 function renderGrid() {
   const show = $("show").value;
   let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
@@ -1352,6 +1439,7 @@ async function refresh() {
     renderRepos();
     renderGrid();
     renderBasket();
+    renderModels();
   } catch (err) {
     $("supervisor").textContent = "the WebAiAgent server does not answer";
     $("live").classList.add("off");
@@ -1371,6 +1459,7 @@ function renderAll() {
   renderRepos();
   renderGrid();
   renderBasket();
+  renderModels();
 }
 
 // Demo screenshots (SPEC §9 U7): ?scene=basket fills the basket, ?scene=answer opens a question,
@@ -1390,6 +1479,8 @@ function scene(name) {
   } else if (name === "conversation") {
     const t = state.tasks.find((x) => x.transcript);
     if (t) showTalk(t);
+  } else if (name === "models") {
+    setTimeout(() => window.scrollTo(0, $("models-card").getBoundingClientRect().top + window.scrollY - 12), 300);
   } else if (name === "schedule") {
     $("schedule-edit").click();
   } else if (name === "menu") {

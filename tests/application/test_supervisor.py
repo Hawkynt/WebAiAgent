@@ -805,3 +805,20 @@ def test_findings_on_a_patch_pull_request_ask_for_new_commits_on_the_head_S3_8()
     t = store.load("t000012")
     sent = chat.sessions[t.session_url or ""].sent
     assert "on top of `feature/x` at abc1234" in sent[1] and "lint" in sent[1]
+
+
+def test_a_task_that_settles_leaves_one_ledger_line_U11() -> None:
+    class Book:
+        def __init__(self) -> None:
+            self.runs: list[object] = []
+
+        def append(self, run: object) -> None:
+            self.runs.append(run)
+
+    book = Book()
+    sup, store, _ = make(FakeChat(always_pr), None, 3, task())
+    sup.ledger = book
+    sup.run()
+    sup.tick()
+    assert store.load("t000012").state is TaskState.DONE
+    assert [r.outcome for r in book.runs] == ["done"]  # type: ignore[attr-defined]

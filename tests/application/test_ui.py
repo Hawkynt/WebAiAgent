@@ -304,3 +304,23 @@ def test_a_repository_is_watched_and_unwatched_S3_7() -> None:
     assert ui.state()["watches"] == {}
     with pytest.raises(ValueError):
         ui.set_watch("not a repo", "web-ai", {})
+
+
+def test_the_state_carries_the_models_from_the_ledger_U12() -> None:
+    from web_ai_agent.domain.usage import Run
+
+    run = Run(at=NOW - 3600, model="chatgpt · GPT-6.2 · high", outcome="done", minutes=12,
+              repo="octo/widgets", issue=1, nudges=0, reviews=1, pr="", reason="",
+              task="t1")  # fmt: skip
+
+    class Book:
+        def runs(self) -> list[Run]:
+            return [run]
+
+    ui, _, _ = service()
+    ui.ledger = Book()
+    models = ui.state()["models"]
+    (row,) = models["windows"]["30"]
+    assert row["model"] == "chatgpt · GPT-6.2 · high" and row["success"] == 100
+    assert set(models["windows"]) == {"30", "90", "365", "all"}
+    assert len(models["weekly"]["weeks"]) == 26

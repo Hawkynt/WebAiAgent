@@ -138,6 +138,8 @@ Taken from `webaiagent ui --demo` and refreshed by CI on every push (`--screensh
 | **Light theme** — follows the system setting; every task with its state, pull request and checks. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
 | ![The schedule's 24-hour clock with the window 22:00 to 06:00 shaded](screenshots/schedule.png) | ![The context menu of two picked tasks](screenshots/menu.png) |
 | **Schedule** — when queued tasks may start, picked on a 24-hour clock, with weekdays. | **Context menu** — a right-click on picked tasks: Retry, Resume, Remove, Cancel. |
+| ![Each model's success rate, median time, reviews and nudges, with its weekly success over half a year](screenshots/models.png) | |
+| **Models** — every finished task is kept in a ledger: which model did how well, and whether it gets better or worse week by week (`webaiagent stats`). | |
 
 ## 🔄 How a task runs
 

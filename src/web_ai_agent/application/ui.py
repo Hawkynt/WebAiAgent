@@ -11,6 +11,7 @@ from ..domain.dashboard import dashboard
 from ..domain.schedule import Schedule
 from ..domain.task import Task, TaskState, parse_repo
 from ..domain.transcript import to_json
+from ..domain.usage import Run, model_stats, weekly
 from ..domain.view import STATE_LOOK, task_row
 from ..ports import GitHub, Repos, Store, Transcripts
 from . import control
@@ -25,6 +26,12 @@ class SettingsStore(Protocol):
     def watches(self) -> dict[str, Any]: ...
 
     def save_watches(self, watches: dict[str, Any]) -> None: ...
+
+
+class RunBook(Protocol):
+    """U12: the ledger's runs."""
+
+    def runs(self) -> list[Run]: ...
 
 
 class UiService:
@@ -42,7 +49,9 @@ class UiService:
         on_parallel: Callable[[int], None] | None = None,
         settings: SettingsStore | None = None,
         on_remove: Callable[[str], None] | None = None,
+        ledger: RunBook | None = None,
     ) -> None:
+        self.ledger = ledger  # U12
         # S3.5c, run on the supervisor's thread: it also closes the task's tab and chat
         self.on_remove = on_remove or (lambda task_id: control.remove(self.store, task_id))
         self.settings = settings  # U5b
@@ -68,6 +77,7 @@ class UiService:
             "repos": self.repos.all(),
             "tasks": [self._row(t, now) for t in tasks],
             "dashboard": dashboard(tasks, now),  # U9
+            "models": self._models(now),  # U12
             "watches": {
                 r: w.get("label", "")
                 for r, w in (self.settings.watches() if self.settings else {}).items()
@@ -89,6 +99,14 @@ class UiService:
         if self.settings is None:
             raise ValueError("this page has no schedule")
         self.settings.save_schedule(Schedule.from_dict(data))
+
+    def _models(self, now: float) -> dict[str, Any]:
+        runs = self.ledger.runs() if self.ledger is not None else []
+        windows = {"30": 30.0, "90": 90.0, "365": 365.0, "all": None}
+        return {
+            "windows": {k: model_stats(runs, now, d) for k, d in windows.items()},
+            "weekly": weekly(runs, now, 26),
+        }
 
     def set_watch(self, repo: str, label: str, options: dict[str, Any]) -> None:
         """S3.7: watch `label` in `repo` with the basket's options; an empty label stops it."""

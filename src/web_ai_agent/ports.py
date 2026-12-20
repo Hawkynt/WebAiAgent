@@ -12,6 +12,7 @@ from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
 from .domain.transcript import Entry
+from .domain.usage import Run
 
 
 class BridgeUnreachable(Exception):
@@ -205,3 +206,9 @@ class PatchDelivery(Protocol):
     """S3.8: apply a chat's patch, sign, push the branch and open the draft pull request."""
 
     def deliver(self, task: Task, patch: str, summary: str) -> Delivered: ...
+
+
+class RunLedger(Protocol):
+    """U11: where a settled task's ledger line goes."""
+
+    def append(self, run: Run) -> None: ...

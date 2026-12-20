@@ -27,6 +27,7 @@ from ..domain.schedule import Schedule
 from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
 from ..domain.transcript import Entry, Role
+from ..domain.usage import run_of
 from ..ports import (
     BridgeUnreachable,
     Chat,
@@ -38,6 +39,7 @@ from ..ports import (
     NoBrowserChosen,
     PatchDelivery,
     PatchRejected,
+    RunLedger,
     SigningFailed,
     Store,
     TabMissing,
@@ -75,7 +77,9 @@ class Supervisor:
         schedule: Callable[[], Schedule] | None = None,
         local: LocalTests | None = None,
         patches: PatchDelivery | None = None,
+        ledger: RunLedger | None = None,
     ) -> None:
+        self.ledger = ledger  # U11
         self.patches = patches  # S3.8: only tasks in patch mode use it
         self.local = local  # S7.4: only tasks that ask for local tests use it
         self.schedule = schedule or Schedule  # U5b: read every tick
@@ -215,6 +219,10 @@ class Supervisor:
             if old is None or old.state is not t.state:
                 self.log(f"[{t.id} {t.label}] {t.state.value}: {t.reason}")
             self.store.save(t)
+            if self.ledger is not None and (old is None or not old.state.settled):
+                run = run_of(t)
+                if run is not None:  # U11: the task just settled
+                    self.ledger.append(run)
 
     # -- one step -----------------------------------------------------------------------------
 

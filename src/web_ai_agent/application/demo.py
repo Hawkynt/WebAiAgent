@@ -12,6 +12,7 @@ from ..domain.review import PullRequestFacts
 from ..domain.schedule import Schedule
 from ..domain.task import Event, Task, TaskState
 from ..domain.transcript import Block, Entry, Kind, Role
+from ..domain.usage import Run
 from .tasks import TaskFactory
 from .ui import UiService
 
@@ -346,6 +347,38 @@ def _earlier(now: float) -> list[Task]:
     return out
 
 
+class _Ledger:
+    """U12: half a year of invented runs; models come, improve and go."""
+
+    MODELS = (  # model, first week, last week (of 26), success at the start, at the end
+        ("chatgpt · GPT-6.1 Terra · high", 0, 12, 48, 58),
+        ("chatgpt · GPT-6.2 · high", 6, 25, 60, 82),
+        ("chatgpt · GPT-6.3 · extra high", 19, 25, 74, 88),
+        ("claude · Opus 5.5 · default", 10, 25, 70, 84),
+        ("gemini · Gemini 3 Pro · default", 14, 25, 55, 66),
+    )
+
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def runs(self) -> list[Run]:
+        start = self.now - 26 * 7 * 86400.0
+        found = []
+        for m, (model, first, last, p0, p1) in enumerate(self.MODELS):
+            for week in range(first, last + 1):
+                share = (week - first) / max(1, last - first)
+                rate = p0 + (p1 - p0) * share
+                for k in range(3 + (week * 7 + m * 3) % 6):
+                    roll = (week * 37 + k * 53 + m * 71) % 100
+                    outcome = "done" if roll < rate else "failed"
+                    at = start + (week + (k + 0.5) / 9) * 7 * 86400.0
+                    found.append(Run(at=at, model=model, outcome=outcome,
+                                     minutes=8 + (roll * 7) % 40, repo="octo/widgets", issue=10 + k,
+                                     nudges=roll % 3 // 2, reviews=roll % 4 // 2, pr="", reason="",
+                                     task=f"d{m}{week}{k}"))  # fmt: skip
+        return found
+
+
 def service(now: Callable[[], float]) -> UiService:
     store = _Store()
     for t in tasks(now()):
@@ -381,4 +414,5 @@ def service(now: Callable[[], float]) -> UiService:
         projects=lambda _browser: ["GitHub", "Widgets", "Work"],
         on_parallel=set_parallel,
         settings=_Settings(),
+        ledger=_Ledger(now()),
     )

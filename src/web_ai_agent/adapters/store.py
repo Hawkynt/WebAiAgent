@@ -5,13 +5,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from ..domain.schedule import Schedule
 from ..domain.task import Task, parse_repo
 from ..domain.transcript import Entry, from_json, to_json
+from ..domain.usage import Run, run_of
 
 
 def state_dir() -> Path:
@@ -169,3 +170,42 @@ class Settings:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
+
+
+class Ledger:
+    """The model ledger (U11): `history.jsonl`, one line a settled task, never rewritten."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.path = (root or state_dir()) / "history.jsonl"
+        self._key: tuple[int, int] | None = None
+        self._runs: list[Run] = []
+
+    def append(self, run: Run) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(run.to_json(), ensure_ascii=False) + "\n")
+
+    def runs(self) -> list[Run]:
+        if not self.path.exists():
+            return []
+        st = self.path.stat()
+        key = (st.st_size, st.st_mtime_ns)
+        if self._key == key:
+            return list(self._runs)
+        found = []
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError, TypeError, AttributeError):
+                found.append(Run.from_json(json.loads(line)))
+        self._key, self._runs = key, found
+        return list(found)
+
+    def backfill(self, tasks: Iterable[Task]) -> int:
+        """Once, when there is no ledger yet: a line for every task already settled."""
+        if self.path.exists():
+            return 0
+        runs = sorted((r for t in tasks if (r := run_of(t)) is not None), key=lambda r: r.at)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            "".join(json.dumps(r.to_json()) + "\n" for r in runs), encoding="utf-8"
+        )
+        return len(runs)
