@@ -34,7 +34,7 @@ jobs:
       - run: webaiagent ui --demo --screenshots screenshots
       - name: Check the screenshots
         run: |
-          for file in main basket answer dark conversation schedule menu; do
+          for file in main light basket answer conversation schedule menu; do
             path="screenshots/$file.png"
             test -f "$path" || { echo "missing $path"; exit 1; }
             test "$(stat -c %s "$path")" -gt 10000 || { echo "implausibly small $path"; exit 1; }
@@ -53,8 +53,8 @@ jobs:
           message: '* refresh the answer screenshot'
       - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
         with:
-          file: screenshots/dark.png
-          message: '* refresh the dark screenshot'
+          file: screenshots/light.png
+          message: '* refresh the light screenshot'
       - uses: Hawkynt/RepositoryTemplate/commit-generated-file@v1
         with:
           file: screenshots/conversation.png

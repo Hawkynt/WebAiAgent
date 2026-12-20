@@ -23,7 +23,7 @@
 > pull request against your house rules and sends the chat back until it passes. Several issues run
 > at once.
 
-![WebAiAgent's page: repositories, issues, basket and the task grid](screenshots/main.png)
+![WebAiAgent's dashboard: the pipeline of tasks from queued to done, success rate, a day of finished pull requests, and below it repositories, issues and the basket](screenshots/main.png)
 
 ## 🧭 Vision
 
@@ -45,9 +45,10 @@ the change comes back as a patch that WebAiAgent commits, signs and pushes itsel
 
 ## ✨ Features
 
-- **A page to steer it** — `webaiagent ui`: add repositories, pick issues into a basket, choose model
-  and thinking, press **Work**; a grid shows every task with its state emoji and colour, runtime,
-  pull request, checks and the chat, with the full status, question and findings as tooltips.
+- **A page to steer it** — `webaiagent ui`: a dashboard shows the pipeline from queued to done,
+  what needs you, the success rate, the median time and a day of finished work; add repositories,
+  pick issues into a basket, choose model and thinking, press **Work**; every task shows its state,
+  runtime, pull request, checks and chat, with the full status, question and findings as tooltips.
   Repository names and ChatGPT projects complete as you type (a new project name is created); each
   repository shows its open issue count; labels keep their GitHub colours; issues are grouped by
   milestone, a group picked or folded at once; hovering a title shows the issue's text.
@@ -132,8 +133,8 @@ Taken from `webaiagent ui --demo` and refreshed by CI on every push (`--screensh
 | --- | --- |
 | ![Issues of a repository picked into the basket, with model and thinking chosen](screenshots/basket.png) | ![Answering a task's question from the grid](screenshots/answer.png) |
 | **Basket** — issues already in flight or with an open pull request are marked and cannot be picked twice. | **Answer** — a question from the chat, answered in place; the supervisor sends it into the same chat. |
-| ![The page in the dark theme](screenshots/dark.png) | ![A copied conversation with code and a diagram](screenshots/conversation.png) |
-| **Dark theme** — follows the system setting. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
+| ![The whole page in the light theme: dashboard, issues, basket and every task](screenshots/light.png) | ![A copied conversation with code and a diagram](screenshots/conversation.png) |
+| **Light theme** — follows the system setting; every task with its state, pull request and checks. | **Conversation** — the copy kept after the chat is gone, with highlighted code and a drawn diagram. |
 | ![The schedule's 24-hour clock with the window 22:00 to 06:00 shaded](screenshots/schedule.png) | ![The context menu of two picked tasks](screenshots/menu.png) |
 | **Schedule** — when queued tasks may start, picked on a 24-hour clock, with weekdays. | **Context menu** — a right-click on picked tasks: Retry, Resume, Remove, Cancel. |
 
@@ -166,8 +167,8 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
 - [x] **F0 Foundation** — task model, report, supervision rules, prompts and review as a pure domain;
   bridge client; ChatGPT adapter on selectors checked against chatgpt.com; `gh` adapter; supervisor
   with parallel tasks and recovery; JSON task store; CLI; CI.
-- [x] **F0.1 Page** — `webaiagent ui`: repositories, issues, basket, model and thinking, a live task
-  grid; a demo mode for screenshots.
+- [x] **F0.1 Page** — `webaiagent ui`: dashboard, repositories, issues, basket, model and thinking, a
+  live task grid; a demo mode whose screenshots CI refreshes.
 - [ ] **F1 Live hardening** — confirm the retry, error, usage-limit and signed-out selectors on real
   occurrences; a recorded-page fixture per look; an opt-in `live` test tier.
 - [ ] **F2 Local verification** — check the pull request's branch out into a worktree and run the

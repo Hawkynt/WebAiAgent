@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Protocol
 
+from ..domain.dashboard import dashboard
 from ..domain.schedule import Schedule
 from ..domain.task import Task, TaskState, parse_repo
 from ..domain.transcript import to_json
@@ -62,6 +63,7 @@ class UiService:
             "now": now,
             "repos": self.repos.all(),
             "tasks": [self._row(t, now) for t in tasks],
+            "dashboard": dashboard(tasks, now),  # U9
             **self._schedule(now),
             **self.info(),
         }

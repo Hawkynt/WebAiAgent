@@ -278,7 +278,60 @@ def tasks(now: float) -> list[Task]:
               [(s.OPENING, 760, "started"), (s.WORKING, 735, "prompt sent")],
               issue_text="Show how old the newest entry is, in the header.",
               session_url=chat + "a9", model="GPT-6.2", thinking="medium"),
+        *_earlier(now),
     ]  # fmt: skip
+
+
+_EARLIER = (  # U9: the day behind the demo, so the dashboard's chart has a history
+    ("octo/widgets", 2, "Widget list flickers on resize", 23.2, 18, True),
+    ("acme/ledger", 7, "Currency symbol before negative amounts", 21.6, 26, True),
+    ("octo/gadget-shop", 4, "Search ignores accents", 20.9, 14, True),
+    ("octo/widgets", 5, "Keyboard focus lost after saving", 19.4, 31, True),
+    ("acme/ledger", 9, "CSV export drops the last row", 17.8, 12, True),
+    ("octo/gadget-shop", 6, "Voucher codes are case sensitive", 16.1, 22, False),
+    ("octo/widgets", 8, "Tooltips stay after the widget is gone", 14.7, 17, True),
+    ("acme/ledger", 11, "Year-end report times out", 12.3, 41, True),
+    ("octo/widgets", 10, "Drag handle too small on touch", 11.5, 9, True),
+    ("octo/gadget-shop", 7, "Gadget page title is the slug", 9.8, 15, True),
+    ("acme/ledger", 13, "Opening balance shown twice", 8.2, 24, True),
+    ("octo/widgets", 11, "Empty catalogue shows an error", 6.9, 11, True),
+    ("octo/gadget-shop", 8, "Shipping estimate ignores weekends", 5.3, 33, False),
+    ("acme/ledger", 15, "Account names cut in the sidebar", 3.6, 13, True),
+    ("octo/widgets", 14, "Sorting by date is reversed", 2.2, 19, True),
+    ("octo/widgets", 16, "Duplicate widgets after import", 23.6, 21, True),
+    ("acme/ledger", 17, "Invoice numbers skip after a restart", 21.9, 16, True),
+    ("octo/gadget-shop", 10, "Cart badge shows zero after login", 20.6, 12, True),
+    ("octo/widgets", 18, "Colour picker forgets recent colours", 20.4, 27, True),
+    ("acme/ledger", 19, "Budget bar exceeds 100 percent", 12.6, 18, True),
+    ("octo/gadget-shop", 11, "Wishlist lost on another device", 12.1, 35, False),
+    ("octo/widgets", 20, "Help link points to the old wiki", 9.4, 6, True),
+    ("acme/ledger", 21, "Rounding differs between screen and PDF", 5.6, 29, True),
+    ("octo/gadget-shop", 12, "Out-of-stock gadgets can be ordered", 5.1, 22, True),
+    ("octo/widgets", 22, "Widget preview ignores dark mode", 2.6, 14, True),
+    ("acme/ledger", 23, "Tags cannot contain a hyphen", 0.7, 10, True),
+    ("octo/gadget-shop", 13, "Order emails show UTC times", 0.4, 17, True),
+)
+
+
+def _earlier(now: float) -> list[Task]:
+    s = TaskState
+    pr = "https://github.com/{}/pull/{}"
+    out = []
+    for i, (repo, issue, title, hours_ago, minutes, ok) in enumerate(_EARLIER):
+        end = int(hours_ago * 3600)
+        start = end + minutes * 60
+        last = (
+            (s.DONE, end, "draft reviewed, left for maintainers")
+            if ok
+            else (s.FAILED, end, "ChatError: the connector could not push the branch")
+        )
+        out.append(_task(0xB0 + i, repo, title, now,
+                         [(s.OPENING, start, "started"), (s.WORKING, start - 20, "prompt sent"),
+                          (s.REVIEWING, end + 30, "pr-opened"), last],
+                         issue=issue, pr=pr.format(repo, 100 + i) if ok else None,
+                         pr_draft=True if ok else None, checks=(4, 0, 0) if ok else (0, 0, 0),
+                         model="GPT-6.2", thinking="high"))  # fmt: skip
+    return out
 
 
 def service(now: Callable[[], float]) -> UiService:

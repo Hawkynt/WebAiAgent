@@ -631,6 +631,23 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   outside it still resumes its task. From = to means all day; every day checked and all day is
   always. It is kept in `<state dir>/settings.json` and read by the supervisor on every tick, so a
   change applies at once and survives a restart.
+- **U9 Dashboard.** Above everything, the page shows at a glance how the work goes:
+  - a **pipeline** of the stages a task passes, `queued` → `starting` (`opening`, `prompting`) →
+    `working` → `reviewing` → `done`, each with its count, and beside it what has left the stream:
+    `needs you` (`needs-input`), `paused` and `failed`;
+  - **tiles**: in flight (every task neither settled nor waiting: `opening` to `reviewing`), done
+    in the last 24 hours, pull requests opened, the success rate (`done` of `done` + `failed`, none while neither
+    exists) and the median runtime of the `done` tasks;
+  - a **chart** of the last 24 hours, one bar an hour, of the tasks that settled in it (`done` and
+    `failed` stacked).
+  The numbers come from the domain (`dashboard`), never from the page counting rows.
+  **Given** no task yet, **then** the dashboard shows the three steps instead: pick issues, put
+  them in the basket, press *Work*.
+- **U10 Calm grid.** A task's state is a coloured pill and a coloured edge of its row, not a
+  coloured row. A row shows only its next action (*Answer*, *Resume*, *Retry*), others are behind
+  its `⋯` button, which opens the context menu (U5c). The basket's less used options (project,
+  when done, delivery, tabs) are folded under *More options*, opened by itself when one of them is
+  set.
 - **U6 Safety.** The page and its API answer only on the loopback interface and only to a `Host` of
   `127.0.0.1:<port>` or `localhost:<port>` (no DNS rebinding); every request that changes something
   must carry `X-WebAiAgent: 1`, which a cross-site form cannot send.
@@ -640,8 +657,9 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   conversation, `?scene=schedule` the schedule's clock and `?scene=menu` the context menu of two
   picked tasks.
 - **U7a Screenshots.** The README's screenshots are taken from the demo:
-  `webaiagent ui --demo --screenshots <dir>` writes `main`, `basket`, `answer`, `dark`,
-  `conversation`, `schedule` and `menu` (`.png`) with headless Chromium through Playwright, a dev
+  `webaiagent ui --demo --screenshots <dir>` writes `main` (the hero: one screen of the dark
+  theme, dashboard first), `light` (the whole page), `basket`, `answer`, `conversation`,
+  `schedule` and `menu` (`.png`) with headless Chromium through Playwright, a dev
   dependency only. The page's clock and the demo's are frozen at one moment, so an unchanged page gives
   the same image. The *Generate* workflow takes them on every push to a working branch and commits
   the changed images back onto it through the contents API, so GitHub signs those commits; the

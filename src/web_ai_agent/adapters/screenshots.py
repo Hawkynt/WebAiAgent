@@ -16,10 +16,10 @@ CLOCK = 1_797_500_000.0  # 2026-12-18, mid-afternoon UTC
 
 # file, demo scene ("" for none), whole page or one screen, colour scheme
 SHOTS: tuple[tuple[str, str, bool, str], ...] = (
-    ("main.png", "", True, "light"),
+    ("main.png", "", False, "dark"),  # the hero: one screen, the dashboard first
+    ("light.png", "", True, "light"),
     ("basket.png", "basket", False, "light"),
     ("answer.png", "answer", False, "light"),
-    ("dark.png", "", False, "dark"),
     ("conversation.png", "conversation", False, "light"),
     ("schedule.png", "schedule", False, "light"),
     ("menu.png", "menu", False, "light"),
