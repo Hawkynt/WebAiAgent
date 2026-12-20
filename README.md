@@ -172,8 +172,9 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
   live task grid; a demo mode whose screenshots CI refreshes.
 - [ ] **F1 Live hardening** — confirm the retry, error, usage-limit and signed-out selectors on real
   occurrences; a recorded-page fixture per look; an opt-in `live` test tier.
-- [ ] **F2 Local verification** — check the pull request's branch out into a worktree and run the
-  repository's tests locally when CI is missing or slow; feed failures back.
+- [x] **F2 Local verification** — `--local-tests` (the basket's "run the tests here"): the pull
+  request's head commit is cloned under `~/tmp`, the test command its guides document runs in the
+  background, failures go back into the chat. Opt-in: it runs the pull request's code.
 - [ ] **F3 Patch delivery** — for connectors that can only read: the chat returns a patch,
   WebAiAgent applies it, commits signed as the owner, pushes and opens the pull request.
 - [ ] **F4 Claude provider** — claude.ai with its GitHub integration, through patch delivery.

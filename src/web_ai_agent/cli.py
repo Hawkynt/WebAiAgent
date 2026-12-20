@@ -17,6 +17,7 @@ from . import __version__
 from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
+from .adapters.localtests import LocalRunner
 from .adapters.store import FileStore, Lock, Settings, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
@@ -63,6 +64,14 @@ def _task_options(p: argparse.ArgumentParser) -> None:
         default=[],
         metavar="TERM",
         help="allow ordinary mentions of this term in review (repeatable; not attribution)",
+    )
+    p.add_argument(
+        "--local-tests",
+        action="store_true",
+        help="also run the pull request's tests on this machine (runs its code; S7.4)",
+    )
+    p.add_argument(
+        "--test-command", help="the test command for --local-tests (default: read from the guides)"
     )
     p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
     p.add_argument(
@@ -219,6 +228,8 @@ def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
         chat_url=args.chat_url,
         commit_style=args.commit_style,
         allowed_terms=tuple(args.allow_term),
+        local_tests=args.local_tests or bool(args.test_command),
+        test_command=args.test_command,
         model=args.model,
         thinking=args.thinking,
         project=args.project,
@@ -275,6 +286,7 @@ def _supervise(
         parallel=args.parallel,
         transcripts=TranscriptStore(args.state_dir),
         schedule=Settings(args.state_dir).schedule,  # U5b
+        local=LocalRunner(),  # S7.4
     )
     server = None
     if not getattr(args, "no_ui", True):
@@ -500,6 +512,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 parallel=args.parallel,
                 transcripts=TranscriptStore(root),
                 schedule=Settings(root).schedule,  # U5b
+                local=LocalRunner(),  # S7.4
             )
             holder["s"] = sup
             try:

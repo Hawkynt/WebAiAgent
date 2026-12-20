@@ -95,6 +95,8 @@ class Task:
     ready_when_done: bool = False
     commit_style: str = "house"
     allowed_terms: tuple[str, ...] = ()
+    local_tests: bool = False  # S7.4: run the pull request's tests on this machine
+    test_command: str | None = None  # S7.4: else read from the repository's guides
 
     state: TaskState = TaskState.QUEUED
     paused_from: TaskState | None = None
@@ -194,6 +196,9 @@ class Task:
                 "park",
                 "ready_when_done",
                 "commit_style",
+                "allowed_terms",
+                "local_tests",
+                "test_command",
                 "history",
                 "pr",
             )

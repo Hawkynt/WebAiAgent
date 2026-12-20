@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from .domain.issue import IssueNow, IssueSummary
+from .domain.localtest import TestRun
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
@@ -164,3 +165,15 @@ class Clock(Protocol):
     def now(self) -> float: ...
 
     def sleep(self, seconds: float) -> None: ...
+
+
+class LocalTests(Protocol):
+    """S7.4: the tests of a pull request's head commit, run on this machine in the background."""
+
+    def start(self, key: str, repo: str, branch: str, sha: str, command: str | None) -> None:
+        """Begin a run for `key` at `sha` unless one is running or done."""
+        ...
+
+    def result(self, key: str, sha: str) -> TestRun | None:
+        """The finished run, or `None` while it runs or has not begun."""
+        ...

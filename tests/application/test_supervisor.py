@@ -688,3 +688,56 @@ def test_a_working_task_removed_has_its_chat_deleted_and_its_tab_closed_S3_5c() 
     sup.discard("t000012")
     assert list(store.all()) == []
     assert f"delete {t.tab}" in chat.events and f"close {t.tab}" in chat.events
+
+
+def test_local_tests_that_fail_go_back_into_the_chat_and_the_next_head_is_tested_S7_4() -> None:
+    from tests.application.fakes import FakeLocalTests
+    from web_ai_agent.domain.localtest import TestRun
+    from web_ai_agent.domain.review import Commit
+
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    first = good_pr(url, commits=(Commit("sha1111", "+ x", "+ x", False),))
+    fixed = good_pr(url, commits=(Commit("sha2222", "# y", "# y", False),))
+    gh.prs[url] = [first, first, first, fixed]
+    local = FakeLocalTests(
+        lambda sha: TestRun(
+            ok=sha != "sha1111", command="pytest -q", output="FAILED test_x", sha=sha
+        )
+    )
+    chat = FakeChat(always_pr)
+    sup, store, _ = make(chat, gh, 3, task(local_tests=True, test_command="pytest -q"))
+    sup.local = local
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    sent = chat.sessions[t.session_url or ""].sent
+    assert "local tests failed: pytest -q" in sent[1] and "FAILED test_x" in sent[1]
+    assert [s[3] for s in local.started] == ["sha1111", "sha2222"]
+    assert local.started[0][1:3] == ("octo/widgets", "feature/x")
+
+
+def test_without_local_tests_nothing_runs_here_S7_4() -> None:
+    from tests.application.fakes import FakeLocalTests
+
+    local = FakeLocalTests(lambda sha: None)
+    sup, store, _ = make(FakeChat(always_pr), None, 3, task())
+    sup.local = local
+    sup.run()
+    assert store.load("t000012").state is TaskState.DONE and local.started == []
+
+
+def test_a_repository_without_a_test_command_gets_a_note_S7_4() -> None:
+    from tests.application.fakes import FakeLocalTests
+    from web_ai_agent.domain.localtest import TestRun
+
+    local = FakeLocalTests(
+        lambda sha: TestRun(
+            ok=True, command="", output="", sha=sha, skipped="no test command found"
+        )
+    )
+    sup, store, _ = make(FakeChat(always_pr), None, 3, task(local_tests=True))
+    sup.local = local
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE and "local tests: no test command found" in t.notes
