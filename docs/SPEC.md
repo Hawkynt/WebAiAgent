@@ -560,6 +560,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 | `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]… [--patch]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent watch <owner/repo>… --label L [--interval S] [run options]` | keep watching the label and supervise what it brings (S3.7) |
+| `webaiagent stats [--days N] [--json]` | each model's runs, success rate, minutes, reviews and nudges from the ledger (U12) |
 | `webaiagent status [task] [--json]` | the tasks, their states, sessions, pull requests and findings; optionally as JSON (S8.1) |
 | `webaiagent [ui] [--port P] [--bridge-port B] [--parallel N] [--no-open] [--demo]` | the local page, opened in the browser, and while it runs the supervisor (§9) |
 | `webaiagent answer <task> <text>` | send the owner's answer into a `needs-input` task's session; its recoveries and backoff start anew |
@@ -699,12 +700,12 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
 - **U7 Demo.** `webaiagent ui --demo` serves the page on fixed, invented data (repositories, issues,
   a task in every state) without a supervisor, the bridge or GitHub. In the demo only, `?scene=basket`
   fills the basket, `?scene=answer` opens a task's question, `?scene=conversation` a copied
-  conversation, `?scene=schedule` the schedule's clock and `?scene=menu` the context menu of two
-  picked tasks.
+  conversation, `?scene=schedule` the schedule's clock, `?scene=menu` the context menu of two
+  picked tasks and `?scene=models` the Models section.
 - **U7a Screenshots.** The README's screenshots are taken from the demo:
   `webaiagent ui --demo --screenshots <dir>` writes `main` (the hero: one screen of the dark
   theme, dashboard first), `light` (the whole page), `basket`, `answer`, `conversation`,
-  `schedule` and `menu` (`.png`) with headless Chromium through Playwright, a dev
+  `schedule`, `menu` and `models` (`.png`) with headless Chromium through Playwright, a dev
   dependency only. The page's clock and the demo's are frozen at one moment, so an unchanged page gives
   the same image. The *Generate* workflow takes them on every push to a working branch and commits
   the changed images back onto it through the contents API, so GitHub signs those commits; the
@@ -714,6 +715,23 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   A handed-over change takes effect at once: it wakes a supervisor waiting between ticks, and one in
   the middle of a tick applies it before the next task; every task is read again right before it is
   stepped, so a task removed or changed meanwhile is never written back as it was.
+
+- **U11 Model ledger.** Every task that settles (`done` or `failed`) appends one line to
+  `history.jsonl` in the state directory: when, provider, model and thinking as asked for
+  (`default` when the provider's own was used), repository, issue, outcome (`done`, `failed`, or
+  `skipped` for S3.5b), minutes from the first `opening` to settling, nudges, review rounds, the
+  pull request and the reason. The ledger is never rewritten and outlives removed tasks; when it
+  does not exist yet it is filled once from the tasks already settled. A model is
+  `provider · model · thinking`.
+- **U12 Models.** The page's *Models* section and `webaiagent stats [--days N] [--json]` read the
+  ledger: per model its runs, done, failed, success rate (`done` of `done`+`failed`; skipped ones
+  count for neither), median minutes of the done runs, review rounds and nudges per run, first and
+  last use, over the last 30, 90 or 365 days or all time. A chart shows each model's success rate
+  week by week over the last 26 weeks, each point over that week and the three before it (a point
+  with fewer than 3 runs is left out of its line, so a few runs do not swing it), with a tooltip per
+  point. Every model keeps one colour everywhere, from
+  its maker's hue (OpenAI, Anthropic, Google, others) and its name's place in it, so a new model
+  never repaints an old one (after GitHubIssueWorker's model colours, same owner, LGPL-3.0).
 
 ## 10. Sources
 

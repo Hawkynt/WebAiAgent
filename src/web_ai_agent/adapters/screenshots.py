@@ -23,6 +23,7 @@ SHOTS: tuple[tuple[str, str, bool, str], ...] = (
     ("conversation.png", "conversation", False, "light"),
     ("schedule.png", "schedule", False, "light"),
     ("menu.png", "menu", False, "light"),
+    ("models.png", "models", False, "dark"),
 )
 
 

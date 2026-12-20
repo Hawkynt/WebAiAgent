@@ -198,3 +198,32 @@ def test_watch_takes_repositories_a_label_and_the_run_options_S3_7() -> None:
     )
     assert args.command == "watch" and args.repos == ["octo/widgets", "octo/other"]
     assert args.label == "web-ai" and args.interval == 120 and args.model == "GPT-6.2"
+
+
+def test_stats_prints_each_model_from_the_ledger_U12(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    import json
+    import time
+
+    from web_ai_agent.adapters.store import Ledger
+    from web_ai_agent.domain.usage import Run
+
+    Ledger(tmp_path).append(
+        Run(
+            at=time.time(),
+            model="chatgpt · GPT-6.2 · high",
+            outcome="done",
+            minutes=9,
+            repo="o/r",
+            issue=1,
+            nudges=0,
+            reviews=0,
+            pr="",
+            reason="",
+            task="t1",
+        )
+    )
+    assert main(["--state-dir", str(tmp_path), "stats", "--json"]) == 0
+    (row,) = json.loads(capsys.readouterr().out)
+    assert row["model"] == "chatgpt · GPT-6.2 · high" and row["success"] == 100
+    assert main(["--state-dir", str(tmp_path), "stats"]) == 0
+    assert "GPT-6.2" in capsys.readouterr().out

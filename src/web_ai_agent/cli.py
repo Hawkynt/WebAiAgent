@@ -19,12 +19,13 @@ from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
 from .adapters.localtests import LocalRunner
 from .adapters.patches import GitPatches
-from .adapters.store import FileStore, Lock, Settings, TranscriptStore
+from .adapters.store import FileStore, Ledger, Lock, Settings, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
 from .application.tasks import TaskFactory, WorkOptions
 from .application.watcher import Watcher, watch_loop, watches_from
 from .domain.task import Task, TaskState, parse_issue, parse_repo
+from .domain.usage import model_stats
 from .ports import Chat, GitHub
 
 EXIT_OK, EXIT_UNSETTLED, EXIT_USAGE = 0, 1, 2
@@ -108,6 +109,7 @@ COMMANDS = (
     "run",
     "issues",
     "watch",
+    "stats",
     "status",
     "answer",
     "resume",
@@ -167,6 +169,10 @@ def parser() -> argparse.ArgumentParser:
     )
     _task_options(watch)
     _page_options(watch)
+
+    stats = sub.add_parser("stats", help="how each model did, from the ledger (U12)")
+    stats.add_argument("--days", type=float, help="only the last N days (default: all time)")
+    stats.add_argument("--json", action="store_true", help="as JSON")
 
     status = sub.add_parser("status", help="show the tasks")
     status.add_argument("task", nargs="?")
@@ -295,6 +301,7 @@ def _supervise(
         schedule=Settings(args.state_dir).schedule,  # U5b
         local=LocalRunner(),  # S7.4
         patches=GitPatches(),  # S3.8
+        ledger=Ledger(args.state_dir),  # U11
     )
     server = None
     if not getattr(args, "no_ui", True):
@@ -333,6 +340,21 @@ def _supervise(
     mine = [store.load(i) for i in ids]
     _print(mine)
     return EXIT_OK if all(t.state is TaskState.DONE for t in mine) else EXIT_UNSETTLED
+
+
+def _print_stats(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        print("no settled tasks yet")
+        return
+    width = max(len(r["model"]) for r in rows)
+    print(f"{'model':<{width}}  runs  done  fail  success  median  reviews  nudges")
+    for r in rows:
+        rate = "-" if r["success"] is None else f"{r['success']}%"
+        mins = "-" if r["median_minutes"] is None else f"{r['median_minutes']} min"
+        print(
+            f"{r['model']:<{width}}  {r['runs']:>4}  {r['done']:>4}  {r['failed']:>4}  {rate:>7}"
+            f"  {mins:>6}  {r['reviews_per_run']:>7}  {r['nudges_per_run']:>6}"
+        )
 
 
 def _status_record(t: Task) -> dict[str, object]:
@@ -522,6 +544,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 schedule=Settings(root).schedule,  # U5b
                 local=LocalRunner(),  # S7.4
                 patches=GitPatches(),  # S3.8
+                ledger=Ledger(root),  # U11
             )
             holder["s"] = sup
             try:
@@ -545,6 +568,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
         service = demo.service(time.time)
     else:
         gh = GhCli()
+        ledger = Ledger(root)
         service = UiService(
             store,
             RepoList(root),
@@ -558,7 +582,9 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             on_parallel=set_parallel,
             settings=Settings(root),
             on_remove=remove,
+            ledger=ledger,
         )
+        ledger.backfill(store.all())  # U11: once, from the tasks already settled
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
         settings = Settings(root)  # S3.7: the page's watches, read on every look
         threading.Thread(
@@ -598,6 +624,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return doctor(args.port)
         case "ui":
             return _ui(args, store, lock, root)
+        case "stats":  # U12
+            ledger = Ledger(root)
+            ledger.backfill(store.all())
+            rows = model_stats(ledger.runs(), time.time(), args.days)
+            if args.json:
+                print(json.dumps(rows))
+            else:
+                _print_stats(rows)
+            return EXIT_OK
         case "status":
             if args.task is not None:
                 try:

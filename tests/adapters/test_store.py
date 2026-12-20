@@ -56,3 +56,27 @@ def test_watches_are_kept_with_their_options_S3_7(tmp_path) -> None:  # type: ig
     w = {"octo/widgets": {"label": "web-ai", "options": {"model": "GPT-6.2"}}}
     Settings(tmp_path).save_watches(w)
     assert Settings(tmp_path).watches() == w
+
+
+def test_the_ledger_appends_reads_and_is_filled_once_from_settled_tasks_U11(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from web_ai_agent.adapters.store import Ledger
+    from web_ai_agent.domain.task import Event, Task, TaskState
+    from web_ai_agent.domain.usage import run_of
+
+    done = replace(
+        Task(id="t1", repo="o/r", created_at=0, issue=1),
+        state=TaskState.DONE,
+        history=(Event(0, "opening", ""), Event(600, "done", "ok")),
+    )
+    running = Task(id="t2", repo="o/r", created_at=0, issue=2)
+    ledger = Ledger(tmp_path)
+    assert ledger.backfill([done, running]) == 1
+    assert ledger.backfill([done]) == 0  # once only: the file exists now
+    r = run_of(replace(done, id="t3"))
+    assert r is not None
+    ledger.append(r)
+    assert [x.task for x in Ledger(tmp_path).runs()] == ["t1", "t3"]
+    (tmp_path / "history.jsonl").open("a").write("not json\n")
+    assert len(Ledger(tmp_path).runs()) == 2  # a broken line is skipped
