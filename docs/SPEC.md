@@ -535,7 +535,7 @@ Seen on claude.ai 2026-12-20 (German interface).
 | composer | `[data-testid="chat-input"]` (tiptap ProseMirror; `type` with `clear` works in the front) |
 | send | `[data-testid="chat-input-send"]` |
 | rows | `[data-testid="transcript-row"][data-index=<k>]`, counted from 0; the newest answer is the one in the highest row (`[data-last-message=true]` comes seconds late, 2026-12-20) |
-| answer | `[data-testid="assistant-message"]`, `data-is-streaming=true` while it answers; its text is that of `[data-reply-words]` |
+| answer | `[data-testid="assistant-message"]`, `data-is-streaming=true` while it answers; its text is the whole element's: the prose comes in several `[data-reply-words]` parts around its code blocks |
 | prompt | `[data-testid="user-message"]` |
 | retry | `[data-testid="action-bar-retry"]` |
 | conversation | `[data-testid="transcript-list"]` |
