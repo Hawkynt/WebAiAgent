@@ -787,3 +787,9 @@ def test_the_picker_names_when_usage_comes_back_S5_10() -> None:
     with pytest.raises(UsageLimited) as e:
         chat.choose(9, None, "high", "s")
     assert e.value.until == datetime(2026, 12, 17, 12, 38).timestamp()
+
+
+def test_the_composer_form_of_2026_12_20_is_recognised_S6_2() -> None:
+    # The form lost data-chatgpt-composer: form[data-composer-placement][data-thread-find-composer]
+    assert "form[data-thread-find-composer]" in SELECTORS["form"].split(", ")
+    assert "form[data-chatgpt-composer]" in SELECTORS["form"].split(", ")  # older rollouts

@@ -21,8 +21,10 @@ from ..ports import BridgeUnreachable, ChatError, TabMissing, UsageLimited
 NEW_CHAT_URL = "https://chatgpt.com/"
 
 SELECTORS = {
-    "form": "form[data-chatgpt-composer]",
-    "usage_limit": "form[data-composer-placement]",  # S5.10: holds the limit in place of a composer
+    # 2026-12-20: data-chatgpt-composer gone, see SPEC §6.2 note 2
+    "form": "form[data-chatgpt-composer], form[data-thread-find-composer]",
+    # S5.10: holds the limit in place of a composer; since 2026-12-20 also the ordinary composer
+    "usage_limit": "form[data-composer-placement]",
     "composer": "div.ProseMirror[data-composer-markdown], #prompt-textarea",
     "add_menu": 'button[data-composer-navigation-target="add-context"]',
     "github_item": '[data-mention-section-id="plugins"] '

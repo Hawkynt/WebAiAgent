@@ -334,12 +334,20 @@ found") rather than guessing.
 
 | Role | Selectors |
 | --- | --- |
+| composer form ² | `form[data-chatgpt-composer]`, `form[data-thread-find-composer]` |
 | composer | `div.ProseMirror[data-composer-markdown]`, `#prompt-textarea` |
 | add menu | `button[data-composer-navigation-target="add-context"]` |
 | GitHub connector item | `[data-mention-section-id="plugins"] button[data-plugin-impression-id^="connector_76869538009648d5b282a4bb21c3d1"]` |
 | GitHub attached | `div.ProseMirror [data-prompt-link-label="$github"]` |
 | send | `button[data-testid="send-button"]`, `button[aria-label="Send"]`, `button#composer-submit-button` |
 | stop | `button[data-testid="stop-button"]`, `button[aria-label="Stop streaming"]`, `button[aria-label="Stop"]` |
+
+² Seen on chatgpt.com 2026-12-20: the composer's form lost `data-chatgpt-composer` and is now
+`form[data-composer-placement="home"|"thread"][data-thread-find-composer="true"]`; either is taken,
+and the form must hold the composer (`data-composer-markdown`) to count. `form[data-composer-placement]`
+(S5.10) is therefore also the ordinary composer: only its "out of usage until" text counts. Send and
+stop are one `button[data-composer-primary-action]` whose `aria-label` reads `Send` or `Stop`;
+turns, answers and the transcript (§6.6) are unchanged.
 | turn | `[data-virtualized-turn]` |
 | answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
 | retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
@@ -442,6 +450,13 @@ again: picking a model closes the menu and can change the slider's steps (`Insta
 `High`, `Extra High`, 4 steps, with GPT-6.3; GPT-6 has no `Instant`). After picking a model it
 waits 1 s; a menu that closes on its own while the model or the slider is chosen is opened once more. "thinking level <x>
 not offered" lists the levels seen. A new tab whose composer never shows is closed before the error is raised.
+
+Seen on chatgpt.com 2026-12-20: the slider has 4 steps for every model, and which they are depends on
+the model — `GPT-6.2 Sol`: `Instant`, `Medium`, `High`, `Extra High`; `GPT-6.3 Astra`,
+`GPT-6.1 Terra`, `GPT-6 Luna`: `Light`, `Medium`, `High`, `Extra High`. `Medium`, `High` and
+`Extra High` are offered by all of them. The list ends with an `Older models` submenu
+(`role=menuitem`), which is not looked into. The thinking levels offered in the basket are `Instant`,
+`Light`, `Medium`, `High` and `Extra High`.
 
 ### 6.6 Transcript (ChatGPT)
 

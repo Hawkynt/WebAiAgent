@@ -58,7 +58,8 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--commit-style", choices=("house", "any"), default="house")
     p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
     p.add_argument(
-        "--thinking", help="thinking effort as the provider names it: instant, medium, high"
+        "--thinking",
+        help="thinking effort as the provider names it: instant, light, medium, high, extra high",
     )
     p.add_argument("--project", help="open the chats in this ChatGPT project (its sidebar name)")
     p.add_argument(
