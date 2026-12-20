@@ -339,8 +339,8 @@ An older extension ignores the argument and opens them in front.
 
 ### 6.2 Selectors (ChatGPT)
 
-Checked against chatgpt.com on 2026-12-13. A hypothesis about a third-party page: they live in one
-table (`adapters/chatgpt.py`), are tried in order, and a mismatch fails loudly ("composer not
+Checked against chatgpt.com on 2026-12-20 (first 2026-12-13); `pytest -m live` re-checks them.
+A hypothesis about a third-party page: they live in one table (`adapters/chatgpt.py`), are tried in order, and a mismatch fails loudly ("composer not
 found") rather than guessing.
 
 | Role | Selectors |
@@ -352,6 +352,15 @@ found") rather than guessing.
 | GitHub attached | `div.ProseMirror [data-prompt-link-label="$github"]` |
 | send | `button[data-testid="send-button"]`, `button[aria-label="Send"]`, `button#composer-submit-button` |
 | stop | `button[data-testid="stop-button"]`, `button[aria-label="Stop streaming"]`, `button[aria-label="Stop"]` |
+| turn | `[data-virtualized-turn]` |
+| answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
+| retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
+| scroll to bottom | `button[aria-label="Scroll to bottom"]` |
+| logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
+
+¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
+page confirms it. Seen and kept as fixtures in `tests/adapters/test_chatgpt.py`: the usage limit
+("out of usage until …", 2026-12-18), the full chat (S5.14, 2026-12-17) and the 2026-12-20 form.
 
 ² Seen on chatgpt.com 2026-12-20: the composer's form lost `data-chatgpt-composer` and is now
 `form[data-composer-placement="home"|"thread"][data-thread-find-composer="true"]`; either is taken,
@@ -359,11 +368,6 @@ and the form must hold the composer (`data-composer-markdown`) to count. `form[d
 (S5.10) is therefore also the ordinary composer: only its "out of usage until" text counts. Send and
 stop are one `button[data-composer-primary-action]` whose `aria-label` reads `Send` or `Stop`;
 turns, answers and the transcript (§6.6) are unchanged.
-| turn | `[data-virtualized-turn]` |
-| answer | `[data-virtualized-turn]:last-child [data-final-response]`; its id is the first of `data-chatgpt-search-message-ids`, else the turn's `data-turn-key` |
-| retry ¹ | `button[data-testid="regenerate-thread-error-button"]`, `button[aria-label="Retry"]`, looked for in the last turn |
-
-| scroll to bottom | `button[aria-label="Scroll to bottom"]` |
 
 The answer and the retry control are looked up by their own selectors, never by walking the last
 turn's `outline`: a long turn of tool activity can exhaust the outline's element limit first.
@@ -373,10 +377,6 @@ scrolled to the end, `[data-virtualized-turn]:last-child` is an older turn and t
 not on the page at all; the page then shows "Scroll to bottom". Every observation clicks that
 control first when it is there, and reads the turns after it. Without this, three chats that had
 answered `Status: done` were taken for unanswered and nudged until they failed.
-| logged out | `textarea#mobile-composer-prompt` (the signed-out page's prompt; seen in Firefox 2026-12-13) without the composer, or `button[data-testid="login-button"]` ¹ |
-
-¹ Not yet observed on the live site; an unverified hypothesis until a failed answer or a signed-out
-page confirms it.
 
 ### 6.3 Opening a session
 
