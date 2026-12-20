@@ -22,7 +22,6 @@ class Gemini(WebChat):
         "stop": '[data-test-id="stop-button"]',
         "prompt": '[data-test-id="user-query"]',
         "answer": '[data-test-id="model-response"]',
-        "answer_text": "[data-model-response-turn-id]",
         "last_answer": '[data-testid="latest-turn-exchange"] [data-model-response-turn-id]',
         "retry": '[data-testid="response-regenerate-button"]',
         "upload_menu": 'button[aria-label^="Eingabemenü"]',

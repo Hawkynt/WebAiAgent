@@ -21,7 +21,6 @@ class Claude(WebChat):
         "stop": '[data-testid="assistant-message"][data-is-streaming="true"]',
         "prompt": '[data-testid="user-message"]',
         "answer": '[data-testid="assistant-message"]',
-        "answer_text": "[data-reply-words]",
         "row": _ROW,
         "retry": '[data-testid="action-bar-retry"]',
         "rows": '[data-testid="transcript-list"]',
@@ -45,7 +44,8 @@ class Claude(WebChat):
                     best, key = int(index), self._attr(m, "data-turn-key") or f"row-{index}"
         if best < 0:
             return "", ""
-        return key, self._sel("row").format(k=best) + " " + self._sel("answer_text")
+        # The whole answer: it comes in several [data-reply-words] parts around its code blocks.
+        return key, self._sel("row").format(k=best) + " " + self._sel("answer")
 
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         """§6.8: the first message of a new chat can leave the page without its conversation
