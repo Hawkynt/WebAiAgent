@@ -230,6 +230,12 @@ def waits_for_checks(summary: str) -> bool:
 def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[Task, Decision]:
     """S5.12: what the report at the end of a complete answer means."""
     report = parse_report(answer, task.repo, also=(task.head_repo,))
+    asks = report is not None and report.status is ReportStatus.NEEDS_INPUT
+    if task.patch and "diff --git " in answer and not asks:
+        # S3.8: a patch is delivered whatever the line says ("stuck: I cannot push", seen with
+        # claude.ai 2026-12-20, which took the guides' push rule for its own).
+        summary = report.summary if report is not None and report.summary else "patch"
+        return replace(task, nudges=0), Decision(Act.DELIVER, summary)
     if report is not None:
         match report.status:
             case ReportStatus.PR_OPENED | ReportStatus.PR_UPDATED if report.pr:

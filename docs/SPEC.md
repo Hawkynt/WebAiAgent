@@ -106,8 +106,11 @@ owner has that browser's port switched on.
   watches are kept in `settings.json` with the basket's options at the moment the watch was set;
   the loop goes on like `resume --watch`.
 - **S3.8 Patch delivery.** For a chat whose connector can read a repository but not push
-  (`--patch`, the basket's "the chat sends a patch"). **Given** such a task, **when** its answer
-  ends with `Status: patch - <one line>`, **then** WebAiAgent takes the answer's last code block that
+  (`--patch`, the basket's "the chat sends a patch"). The work prompt says that pushing, opening the
+  pull request and running checks are WebAiAgent's part even where the repository's guides ask for
+  them. **Given** such a task, **when** its answer ends with `Status: patch - <one line>` — or holds
+  a `diff --git` whatever its line says, unless it asks a question (claude.ai answered `stuck: I
+  cannot push` under a patch on 2026-12-20) — **then** WebAiAgent takes the answer's last code block that
   holds a `diff --git` (a `git format-patch` series, or a plain diff), at most 500 000 characters,
   and:
   1. clones the repository's base branch (or, once a pull request exists, its head branch) under

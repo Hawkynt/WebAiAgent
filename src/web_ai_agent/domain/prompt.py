@@ -200,7 +200,9 @@ def _connector(task: Task) -> str:
             _reading(task)
             + f" Then give me the change as a `git format-patch` series against {task.base} in "
             "one code block, and I'll apply it, sign it, push the branch and open the draft pull "
-            "request myself."
+            "request myself. Pushing, opening the pull request and running the checks or CI are "
+            "my part, even where the repository's guides ask you to do them: the patch is all I "
+            "need from you."
         )
     return (
         "Please use your GitHub connector for everything on GitHub: reading the code, the issue, "
