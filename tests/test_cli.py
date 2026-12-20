@@ -1,5 +1,7 @@
 """SPEC §8, §9 U0 — how the command line starts the page."""
 
+from pathlib import Path
+
 from web_ai_agent.cli import parse_args, parser
 
 
@@ -11,7 +13,7 @@ def test_no_command_starts_the_page_and_opens_it_U0() -> None:
 
 def test_global_options_survive_the_implied_ui() -> None:
     args = parse_args(["--state-dir", "/x"])
-    assert args.command == "ui" and str(args.state_dir) == "/x"
+    assert args.command == "ui" and Path(args.state_dir) == Path("/x")  # \\x on Windows
 
 
 def test_the_pages_own_options_work_without_naming_it() -> None:
