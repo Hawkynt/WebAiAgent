@@ -110,7 +110,7 @@ class FakeChat:
         if url and url in self.sessions:
             self.tabs[tab] = self.sessions[url]
         else:
-            self.tabs[tab] = Session(url="https://chat.example/")
+            self.tabs[tab] = Session(url="https://chatgpt.com/")
         self.events.append(f"open {tab} {url or 'new'}")
         return tab
 
@@ -132,15 +132,15 @@ class FakeChat:
             and self.clock.now() < self.limited_until
         )
 
-    def attach_connector(self, tab: int, say: str) -> None:
+    def attach_connector(self, tab: int, say: str, repo: str = "") -> None:
         if self.fail_attach:
             raise ChatError("GitHub connector not found")
         self._session(tab).connector = True
 
     def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
         s = self._session(tab)
-        if s.url == "https://chat.example/":
-            s.url = f"https://chat.example/c/{tab}"
+        if s.url == "https://chatgpt.com/":
+            s.url = f"https://chatgpt.com/c/{tab}"
             self.sessions[s.url] = s
         s.sent.append(text)
         if s.full_after is not None and len(s.sent) > s.full_after:

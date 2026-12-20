@@ -95,3 +95,27 @@ def test_a_patch_answer_is_delivered_S3_8() -> None:
     t = Task(id="t1", repo="octo/widgets", created_at=0, issue=4, patch=True)
     t2, d = after_answer(t, "```patch\n...\n```\nStatus: patch - + x", Limits(), 5)
     assert d.act is Act.DELIVER and t2.nudges == 0
+
+
+def test_a_patch_ending_stuck_or_working_is_still_delivered_S3_8() -> None:
+    from web_ai_agent.domain.supervision import Act, Limits, after_answer
+    from web_ai_agent.domain.task import Task
+
+    t = Task(id="t1", repo="octo/widgets", created_at=0, issue=4, patch=True)
+    body = "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] + x\n\ndiff --git a/x b/x\n"
+    for status in ("stuck - I cannot push from here", "working - CI is left"):
+        _, d = after_answer(t, f"{body}\nStatus: {status}", Limits(), 0)
+        assert d.act is Act.DELIVER, status
+    _, d = after_answer(t, f"{body}\nStatus: question - which name? a or b", Limits(), 0)
+    assert d.act is Act.ASK  # a question is still the owner's
+    plain = Task(id="t2", repo="octo/widgets", created_at=0, issue=4)
+    _, d = after_answer(plain, f"{body}\nStatus: stuck - no", Limits(), 0)
+    assert d.act is Act.FAIL
+
+
+def test_in_patch_mode_pushing_and_ci_are_said_to_be_ours_even_against_the_guides_S3_8() -> None:
+    from web_ai_agent.domain.prompt import work_prompt
+    from web_ai_agent.domain.task import Task
+
+    text = work_prompt(Task(id="t1", repo="octo/widgets", created_at=0, issue=4, patch=True))
+    assert "even where the repository's guides" in text

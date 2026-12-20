@@ -9,6 +9,7 @@ from ..domain.task import Delivery, Task, new_task_id
 from ..ports import GitHub
 
 CLEANUPS = ("keep", "archive", "delete")
+PROVIDERS = ("chatgpt", "gemini", "claude")  # S3.3g
 
 
 def _cleanup(value: str | None) -> str:
@@ -17,8 +18,20 @@ def _cleanup(value: str | None) -> str:
     return value or "keep"
 
 
+def _provider(options: WorkOptions) -> str:
+    """S3.3g: a known provider, and nothing asked of Gemini or Claude that they cannot do."""
+    if options.provider not in PROVIDERS:
+        raise ValueError(f"provider is one of {', '.join(PROVIDERS)}, not {options.provider}")
+    if options.provider != "chatgpt":
+        asked = [n for n in ("project", "model", "thinking") if getattr(options, n)]
+        if asked:
+            raise ValueError(f"{options.provider} supports no {' or '.join(asked)}")
+    return options.provider
+
+
 @dataclass(frozen=True)
 class WorkOptions:
+    provider: str = "chatgpt"  # S3.3g
     browser: str | None = None
     fork: bool = False
     ready: bool = False
@@ -43,6 +56,7 @@ class WorkOptions:
 
         thinking = text("thinking")
         return WorkOptions(
+            provider=text("provider") or "chatgpt",
             browser=text("browser"),
             fork=bool(data.get("fork")),
             ready=bool(data.get("ready")),
@@ -78,6 +92,7 @@ class TaskFactory:
         return value
 
     def _task(self, repo: str, options: WorkOptions, **kw: Any) -> Task:
+        provider = _provider(options)
         delivery, fork = Delivery.DIRECT, None
         if options.fork or not self._ask("push", repo, self.github.can_push):  # S3.2
             delivery, fork = Delivery.FORK, self._ask("fork", repo, self.github.ensure_fork)
@@ -88,6 +103,7 @@ class TaskFactory:
             base=options.base or self._ask("base", repo, self.github.default_branch),  # S3.3
             delivery=delivery,
             fork=fork,
+            provider=provider,
             browser=options.browser,
             chat_url=options.chat_url,
             ready_when_done=options.ready,
@@ -95,7 +111,7 @@ class TaskFactory:
             allowed_terms=options.allowed_terms,
             local_tests=options.local_tests,
             test_command=options.test_command,
-            patch=options.patch,
+            patch=options.patch or provider != "chatgpt",  # S3.3g
             model=options.model,
             thinking=options.thinking,
             project=options.project,

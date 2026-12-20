@@ -40,8 +40,9 @@ scenarios, in the domain's language and test first, that link their issue, carry
 and whose CI is green. What the chat cannot do itself, building and running the tests, WebAiAgent
 checks through the pull request's own CI and feeds back into the same conversation.
 
-ChatGPT is the first provider. Claude and Gemini follow; where a provider's connector can only read,
-the change comes back as a patch that WebAiAgent commits, signs and pushes itself.
+ChatGPT, Gemini and Claude can do the work (`--provider`, or *Chat* in the basket). Gemini and Claude
+can read a repository but not push to it, so their change comes back as a patch that WebAiAgent
+commits, signs and pushes itself; their tab comes to the front for a moment while a message is typed.
 
 ## ✨ Features
 
@@ -181,8 +182,11 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
 - [x] **F3 Patch delivery** — `--patch` (the basket's "the chat sends a patch"): a chat that can only
   read sends a `git format-patch` series; WebAiAgent applies it as you, signs, pushes the branch and
   opens the draft pull request. Fixes come as new commits on top, never force-pushed.
-- [ ] **F4 Claude provider** — claude.ai with its GitHub integration, through patch delivery.
-- [ ] **F5 Gemini provider** — gemini.google.com, through patch delivery.
+- [x] **F4 Claude provider** — `--provider claude`: claude.ai reads public repositories through its
+  web access and sends a patch. No model choice, projects or chat cleanup yet.
+- [x] **F5 Gemini provider** — `--provider gemini`: the repository is imported into the chat with
+  Gemini's *Code importieren*, the change comes back as a patch. No model choice, projects or chat
+  cleanup yet.
 - [x] **F6 Watch mode** — `webaiagent watch owner/repo --label L`, or 👁 beside a repository on the
   page: issues that get the label become tasks; an idle label costs no rate limit (ETag, `304`).
 - [ ] **F7 GitHubIssueWorker worker** — offer a web chat as a worker of
@@ -215,6 +219,9 @@ of AiShellExtension.
 - ChatGPT's GitHub connector pushes commits that are not signed; a squash merge signs the result.
 - The chat cannot build or run tests; WebAiAgent relies on the pull request's CI for that until F2.
 - New chats open in the foreground of the chosen browser.
+- Gemini and Claude ignore a tab in the background: while they type a message or use a menu, their
+  tab is brought to the front, then your tab again. Claude reads only public repositories; Gemini
+  asks once whether to link your GitHub account, which you answer in the browser.
 - One supervisor per state directory; the lock uses process ids and is meant for one machine. The
   page runs the supervisor itself; while another `webaiagent` holds the lock, it takes the work over.
 - The page has no login: it answers only on 127.0.0.1, to its own host name, and changes need a

@@ -348,6 +348,9 @@
       <button class="x" id="clear-basket" title="Empty the basket">empty</button></h2>
     <ul class="basket" id="basket"></ul>
     <div class="opts">
+      <label for="opt-provider">Chat</label>
+      <select id="opt-provider" title="Gemini and Claude read the repository and send a patch: WebAiAgent signs it, pushes the branch and opens the draft pull request. They keep their own model and have no projects. Their tab comes to the front for a moment while a message is typed.">
+        <option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option><option value="claude">Claude</option></select>
       <label for="opt-browser">Browser</label>
       <select id="opt-browser"><option value="">bridge default</option></select>
       <label for="opt-model">Model</label>
@@ -838,8 +841,20 @@ function openMoreOptions() {
   if ($("opt-project").value.trim() || $("opt-cleanup").value !== "keep" || $("opt-fork").checked
       || $("opt-ready").checked || $("opt-park").checked || $("opt-local").checked || $("opt-patch").checked) $("more-opts").open = true;
 }
+// S3.3g: Gemini and Claude always send a patch and offer no model, thinking or project.
+function providerChanged() {
+  const other = $("opt-provider").value !== "chatgpt";
+  for (const id of ["opt-model", "opt-thinking", "opt-project"]) {
+    if (other) $(id).value = "";
+    $(id).disabled = other;
+  }
+  if (other) $("opt-patch").checked = true;
+  $("opt-patch").disabled = other;
+}
+$("opt-provider").addEventListener("change", providerChanged);
 function basketOptions() {
   return {
+    provider: $("opt-provider").value,
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
     project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
@@ -894,6 +909,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
 });
 (function restoreOptions() {
   const o = JSON.parse(localStorage.getItem("options") || "{}");
+  $("opt-provider").value = ["gemini", "claude"].includes(o.provider) ? o.provider : "chatgpt";
   $("opt-model").value = o.model || "";
   $("opt-thinking").value = o.thinking || "";
   $("opt-fork").checked = !!o.fork;
@@ -903,6 +919,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
   $("opt-park").checked = !!o.park;
   $("opt-local").checked = !!o.local_tests;
   $("opt-patch").checked = !!o.patch;
+  providerChanged();
   openMoreOptions();
 })();
 $("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));

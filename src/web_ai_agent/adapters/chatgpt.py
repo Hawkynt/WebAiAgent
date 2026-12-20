@@ -241,7 +241,7 @@ class ChatGpt:
             "type", tab=tab, selector=SELECTORS["composer"], value="", clear=True, say=say
         )
 
-    def attach_connector(self, tab: int, say: str) -> None:
+    def attach_connector(self, tab: int, say: str, repo: str = "") -> None:
         # A new chat can open holding the draft shared by every new-chat composer (SPEC §6.3).
         self._empty_composer(tab, say)
         if self._outline(tab, "github_attached", say, depth=1) is not None:

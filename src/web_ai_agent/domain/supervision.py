@@ -87,6 +87,18 @@ class Decision:
     answer: str = ""
 
 
+_CONVERSATION = re.compile(  # §6.3, §6.7, §6.8: a conversation's own URL, per provider
+    r"^https://(chatgpt\.com/(?:g/[^/]+/)?c/(?!local-)[^/?#]+"
+    r"|gemini\.google\.com/app/[0-9a-f]+"
+    r"|claude\.ai/chat/[0-9a-f-]+)"
+)
+
+
+def is_conversation(url: str) -> bool:
+    """The URL is a conversation's own, one that can be opened again."""
+    return bool(_CONVERSATION.match(url))
+
+
 def _recovery(task: Task, can_retry: bool, why: str, limits: Limits) -> tuple[Task, Decision]:
     if task.recoveries >= limits.max_recoveries:
         return task, Decision(Act.FAIL, f"{why}; gave up after {task.recoveries} recoveries")
@@ -107,7 +119,7 @@ def decide(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task
 
     if o.look is not Look.LOADING and task.loading_since is not None:
         task = replace(task, loading_since=None)
-    if o.url and "/c/" in o.url and "/c/local-" not in o.url and o.url != task.session_url:
+    if o.url and is_conversation(o.url) and o.url != task.session_url:
         task = replace(task, session_url=o.url)
 
     match o.look:
@@ -218,6 +230,12 @@ def waits_for_checks(summary: str) -> bool:
 def after_answer(task: Task, answer: str, limits: Limits, now: float) -> tuple[Task, Decision]:
     """S5.12: what the report at the end of a complete answer means."""
     report = parse_report(answer, task.repo, also=(task.head_repo,))
+    asks = report is not None and report.status is ReportStatus.NEEDS_INPUT
+    if task.patch and "diff --git " in answer and not asks:
+        # S3.8: a patch is delivered whatever the line says ("stuck: I cannot push", seen with
+        # claude.ai 2026-12-20, which took the guides' push rule for its own).
+        summary = report.summary if report is not None and report.summary else "patch"
+        return replace(task, nudges=0), Decision(Act.DELIVER, summary)
     if report is not None:
         match report.status:
             case ReportStatus.PR_OPENED | ReportStatus.PR_UPDATED if report.pr:

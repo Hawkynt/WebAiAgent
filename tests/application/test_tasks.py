@@ -66,3 +66,24 @@ def test_many_issues_of_one_repository_ask_github_about_it_once_U4a() -> None:
         f.for_issue("octo/widgets", n + 1, WorkOptions(), title="t")
     f.for_issue("octo/other", 1, WorkOptions(), title="t")
     assert asked == ["push octo/widgets", "base octo/widgets", "push octo/other", "base octo/other"]
+
+
+def test_gemini_and_claude_always_deliver_a_patch_S3_3g() -> None:
+    from web_ai_agent.application.tasks import TaskFactory, WorkOptions
+
+    make = TaskFactory(FakeGitHub(), lambda: 0.0)
+    t = make.for_issue("octo/widgets", 4, WorkOptions(provider="gemini"), "x")
+    assert (t.provider, t.patch) == ("gemini", True)
+    assert make.for_issue("octo/widgets", 4, WorkOptions(), "x").patch is False
+
+
+def test_a_model_or_project_for_claude_is_refused_when_the_task_is_made_S3_3g() -> None:
+    import pytest
+
+    from web_ai_agent.application.tasks import TaskFactory, WorkOptions
+
+    make = TaskFactory(FakeGitHub(), lambda: 0.0)
+    with pytest.raises(ValueError, match="model"):
+        make.for_issue("octo/widgets", 4, WorkOptions(provider="claude", model="Opus"), "x")
+    with pytest.raises(ValueError, match="provider is one of"):
+        make.for_issue("octo/widgets", 4, WorkOptions(provider="bard"), "x")

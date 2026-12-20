@@ -182,3 +182,22 @@ def test_s7_3_work_prompt_explains_the_default_naming_exception() -> None:
     assert "attribution" in p
     assert "they win" in p
     assert "ordinary mentions" not in work_prompt(ISSUE_TASK)
+
+
+def test_gemini_reads_the_imported_repository_S3_3g() -> None:
+    p = work_prompt(replace(ISSUE_TASK, provider="gemini", patch=True))
+    assert "imported" in p and "octo/widgets" in p
+    assert "GitHub connector" not in p and "git format-patch" in p
+
+
+def test_claude_reads_github_through_its_web_access_S3_3g() -> None:
+    p = work_prompt(replace(ISSUE_TASK, provider="claude", patch=True))
+    assert "https://github.com/octo/widgets" in p and "raw.githubusercontent.com" in p
+    assert "GitHub connector" not in p and "git format-patch" in p
+
+
+def test_no_provider_is_named_in_what_is_sent_S4_1() -> None:
+    for provider in ("chatgpt", "gemini", "claude"):
+        p = work_prompt(replace(ISSUE_TASK, provider=provider, patch=True)).lower()
+        p = p.replace("claude.md", "")  # a guide's file name, not the provider
+        assert all(w not in p for w in ("gemini", "claude", "chatgpt", "webaiagent"))

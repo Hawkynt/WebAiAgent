@@ -351,7 +351,7 @@ class Supervisor:
             if t.project:
                 chat.enter_project(tab, t.project, self._say(t, f"open project {t.project}"))
             chat.choose(tab, t.model, t.thinking, self._say(t, "choose the model and thinking"))
-            chat.attach_connector(tab, self._say(t, "attach the GitHub connector"))
+            chat.attach_connector(tab, self._say(t, "attach the GitHub connector"), repo=t.repo)
         except Exception:  # the next attempt opens its own tab: never leave this one behind
             with contextlib.suppress(Exception):
                 chat.close(tab, self._say(t, "close the tab that could not be prepared"))
