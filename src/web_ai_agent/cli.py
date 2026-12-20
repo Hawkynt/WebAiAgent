@@ -18,6 +18,7 @@ from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
 from .adapters.localtests import LocalRunner
+from .adapters.patches import GitPatches
 from .adapters.store import FileStore, Lock, Settings, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
@@ -72,6 +73,11 @@ def _task_options(p: argparse.ArgumentParser) -> None:
     )
     p.add_argument(
         "--test-command", help="the test command for --local-tests (default: read from the guides)"
+    )
+    p.add_argument(
+        "--patch",
+        action="store_true",
+        help="the chat sends a patch; WebAiAgent signs, pushes and opens the pull request (S3.8)",
     )
     p.add_argument("--model", help="the provider's model by its shown name, e.g. GPT-6.2")
     p.add_argument(
@@ -230,6 +236,7 @@ def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
         allowed_terms=tuple(args.allow_term),
         local_tests=args.local_tests or bool(args.test_command),
         test_command=args.test_command,
+        patch=args.patch,
         model=args.model,
         thinking=args.thinking,
         project=args.project,
@@ -287,6 +294,7 @@ def _supervise(
         transcripts=TranscriptStore(args.state_dir),
         schedule=Settings(args.state_dir).schedule,  # U5b
         local=LocalRunner(),  # S7.4
+        patches=GitPatches(),  # S3.8
     )
     server = None
     if not getattr(args, "no_ui", True):
@@ -513,6 +521,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 transcripts=TranscriptStore(root),
                 schedule=Settings(root).schedule,  # U5b
                 local=LocalRunner(),  # S7.4
+                patches=GitPatches(),  # S3.8
             )
             holder["s"] = sup
             try:

@@ -100,6 +100,25 @@ owner has that browser's port switched on.
   which costs no rate limit. Pull requests in the answer are not issues and are left out. The page's
   watches are kept in `settings.json` with the basket's options at the moment the watch was set;
   the loop goes on like `resume --watch`.
+- **S3.8 Patch delivery.** For a chat whose connector can read a repository but not push
+  (`--patch`, the basket's "the chat sends a patch"). **Given** such a task, **when** its answer
+  ends with `Status: patch - <one line>`, **then** WebAiAgent takes the answer's last code block that
+  holds a `diff --git` (a `git format-patch` series, or a plain diff), at most 500 000 characters,
+  and:
+  1. clones the repository's base branch (or, once a pull request exists, its head branch) under
+     `~/tmp/webaiagent/worktrees/<task>-patch`;
+  2. applies it: a series with `git am -3`, its `From:` headers replaced by the owner's git identity;
+     a plain diff with `git apply --3way --index` and one commit whose subject is the status line's
+     text (prefixed `* ` when it has no house prefix). Every commit is signed (`-S`);
+  3. pushes the branch (`feature/<n>-<slug>`) to the repository, or to the fork for `fork`;
+  4. the first time, opens the draft pull request itself: title the first commit's subject, body
+     `Closes #n`, the commit subjects as lines, and what was not verified;
+  5. removes the folder, and reviews the pull request like any other (§7).
+
+  A patch that does not apply goes back into the chat with git's message and the base commit it was
+  tried on (a review round). Review findings in patch mode ask for **new commits on top of the
+  branch's head commit**, never a rewritten series, so nothing is force-pushed. Signing that fails
+  fails the task ("signing failed: …"); nothing unsigned is pushed.
 - **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
   (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
   the process: `webaiagent resume` picks up every task not `done` or `failed`.
@@ -538,7 +557,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 
 | Command | Behaviour |
 | --- | --- |
-| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]…` | create the tasks and supervise until all are settled |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]… [--patch]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent watch <owner/repo>… --label L [--interval S] [run options]` | keep watching the label and supervise what it brings (S3.7) |
 | `webaiagent status [task] [--json]` | the tasks, their states, sessions, pull requests and findings; optionally as JSON (S8.1) |

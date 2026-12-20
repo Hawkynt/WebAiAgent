@@ -28,6 +28,7 @@ class WorkOptions:
     allowed_terms: tuple[str, ...] = ()  # S7.3
     local_tests: bool = False  # S7.4
     test_command: str | None = None
+    patch: bool = False  # S3.8
     model: str | None = None
     thinking: str | None = None
     project: str | None = None
@@ -50,6 +51,7 @@ class WorkOptions:
             commit_style=text("commit_style") or "house",
             local_tests=bool(data.get("local_tests")),
             test_command=text("test_command"),
+            patch=bool(data.get("patch")),
             model=text("model"),
             thinking=thinking.lower() if thinking else None,
             project=text("project"),
@@ -93,6 +95,7 @@ class TaskFactory:
             allowed_terms=options.allowed_terms,
             local_tests=options.local_tests,
             test_command=options.test_command,
+            patch=options.patch,
             model=options.model,
             thinking=options.thinking,
             project=options.project,

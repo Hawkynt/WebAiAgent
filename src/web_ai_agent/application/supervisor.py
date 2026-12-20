@@ -11,10 +11,14 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from ..domain.localtest import failure
+from ..domain.patch import extract_patch
 from ..domain.prompt import (
     answer_message,
     explain_message,
     nudge_message,
+    patch_failed_message,
+    patch_missing_message,
+    patch_review_message,
     review_message,
     work_prompt,
 )
@@ -22,7 +26,7 @@ from ..domain.review import check_counts, review
 from ..domain.schedule import Schedule
 from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
-from ..domain.transcript import Entry
+from ..domain.transcript import Entry, Role
 from ..ports import (
     BridgeUnreachable,
     Chat,
@@ -32,6 +36,9 @@ from ..ports import (
     GitHubUnreachable,
     LocalTests,
     NoBrowserChosen,
+    PatchDelivery,
+    PatchRejected,
+    SigningFailed,
     Store,
     TabMissing,
     Transcripts,
@@ -67,7 +74,9 @@ class Supervisor:
         vary: Callable[[], int] | None = None,
         schedule: Callable[[], Schedule] | None = None,
         local: LocalTests | None = None,
+        patches: PatchDelivery | None = None,
     ) -> None:
+        self.patches = patches  # S3.8: only tasks in patch mode use it
         self.local = local  # S7.4: only tasks that ask for local tests use it
         self.schedule = schedule or Schedule  # U5b: read every tick
         self.vary = vary or (lambda: random.randrange(1 << 16))  # S4: a follow-up's wording
@@ -485,6 +494,8 @@ class Supervisor:
                 return replace(t.moved(TaskState.PAUSED, d.reason, now), paused_from=t.state)
             case Act.REVIEW:
                 return replace(t.moved(TaskState.REVIEWING, d.reason, now), review_started_at=now)
+            case Act.DELIVER:  # S3.8
+                return self._deliver(t, d.reason, now)
             case Act.ASK:
                 return t.moved(TaskState.NEEDS_INPUT, d.reason, now)
             case Act.FAIL:
@@ -492,6 +503,33 @@ class Supervisor:
             case Act.CONTINUE:  # S5.14
                 return self._clean_up(t).continued(now, d.reason)
         raise AssertionError(d.act)  # pragma: no cover
+
+    def _deliver(self, t: Task, summary: str, now: float) -> Task:
+        """S3.8: the answer's patch becomes a signed branch and a draft pull request."""
+        if self.patches is None:
+            return t.moved(TaskState.FAILED, "patch delivery is not available here", now)
+        chat = self.chat_for(t)
+        entries = chat.transcript(t.tab or 0, self._say(t, "read the patch"))
+        answers = [e for e in entries if e.role is Role.ANSWER]
+        patch = extract_patch(answers[-1].blocks) if answers else None
+        if patch is None:
+            return self._send_follow_up(t, patch_missing_message(), now, "no patch found")
+        try:
+            done = self.patches.deliver(t, patch, summary)
+        except SigningFailed as e:
+            return t.moved(TaskState.FAILED, f"signing failed: {e}", now)
+        except PatchRejected as e:
+            if t.reviews >= self.limits.max_reviews:
+                q = f"the patch still does not apply on {e.ref}:\n{e.error}"
+                return replace(t, question=q).moved(
+                    TaskState.NEEDS_INPUT, "patch does not apply", now
+                )
+            t = replace(t, reviews=t.reviews + 1)
+            message = patch_failed_message(e.error, e.ref, e.at)
+            return self._send_follow_up(t, message, now, "patch does not apply")
+        t = replace(t, pr=done.pr)
+        why = f"patch pushed to {done.branch}: {done.pr}"
+        return replace(t.moved(TaskState.REVIEWING, why, now), review_started_at=now)
 
     def _pr_on_github(self, t: Task) -> str | None:
         if t.pr or t.issue is None:
@@ -546,9 +584,13 @@ class Supervisor:
                     TaskState.NEEDS_INPUT, "review limit reached", now
                 )
             t = replace(t, reviews=t.reviews + 1)
-            return self._send_follow_up(
-                t, review_message(result.blocking, pr, self.vary()), now, "review findings"
-            )
+            if t.patch and facts.commits:  # S3.8: new commits on top, nothing force-pushed
+                message = patch_review_message(
+                    result.blocking, facts.head_branch, facts.commits[-1].sha, self.vary()
+                )
+            else:
+                message = review_message(result.blocking, pr, self.vary())
+            return self._send_follow_up(t, message, now, "review findings")
         if result.pending:
             if now - (t.review_started_at or now) > self.limits.review_max:
                 t = replace(t, notes=(*t.notes, "checks still pending after the review time"))

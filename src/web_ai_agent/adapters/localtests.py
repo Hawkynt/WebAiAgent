@@ -3,7 +3,10 @@ background, remove the folder. Running a pull request's tests runs its code: opt
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
+import stat
 import subprocess
 import threading
 from collections.abc import Callable
@@ -39,6 +42,18 @@ def shell_run(command: str, cwd: Path, timeout: float) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
+def remove_tree(path: Path) -> None:
+    """Remove a clone, also on Windows, where git's object files are read-only."""
+
+    def writable(func: Callable[..., object], name: str, _exc: BaseException) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(name, stat.S_IWRITE)
+            func(name)
+
+    if path.exists():
+        shutil.rmtree(path, onexc=writable)
+
+
 def default_root() -> Path:
     return Path.home() / "tmp" / "webaiagent" / "worktrees"
 
@@ -69,7 +84,7 @@ class LocalRunner:
 
     def _work(self, key: str, repo: str, branch: str, sha: str, command: str | None) -> None:
         where = self.root / f"{key}-{sha[:7]}"
-        shutil.rmtree(where, ignore_errors=True)
+        remove_tree(where)
         try:
             head = self.clone(repo, branch, where)
             cmd = command or test_command(
@@ -96,6 +111,6 @@ class LocalRunner:
             found = TestRun(ok=True, command=command or "", output="", sha=sha,
                             skipped=f"could not run the tests here: {e}")  # fmt: skip
         finally:
-            shutil.rmtree(where, ignore_errors=True)
+            remove_tree(where)
         with self._lock:
             self._runs[(key, sha)] = found

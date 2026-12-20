@@ -96,6 +96,7 @@ class Task:
     commit_style: str = "house"
     allowed_terms: tuple[str, ...] = ()
     local_tests: bool = False  # S7.4: run the pull request's tests on this machine
+    patch: bool = False  # S3.8: the chat sends a patch; WebAiAgent pushes and opens the PR
     test_command: str | None = None  # S7.4: else read from the repository's guides
 
     state: TaskState = TaskState.QUEUED
@@ -199,6 +200,7 @@ class Task:
                 "allowed_terms",
                 "local_tests",
                 "test_command",
+                "patch",
                 "history",
                 "pr",
             )

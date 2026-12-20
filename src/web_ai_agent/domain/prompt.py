@@ -110,8 +110,7 @@ Repository: {task.repo} (base branch: {task.base})
 {_what(task)}
 {_where(task)}
 
-Please use your GitHub connector for everything on GitHub: reading the code, the issue, creating the branch, \
-committing, pushing and opening the pull request. Before you change anything, read the repository's \
+{_connector(task)} Before you change anything, read the repository's \
 own guides if present: {GUIDES}. If they say something different from the defaults below, they win.
 
 How I'd like you to work, in this order:
@@ -128,24 +127,12 @@ My defaults, unless the repository's guides say otherwise:
 to-do, then a space; one concern a commit; no prose paragraphs in commit messages.
 - No trace of an AI anywhere: no Co-Authored-By line naming an AI, no "Generated with" footer, no \
 mention of an assistant in branch names, commits, code, the pull request title or body.{term_exception}
-- Open the pull request as a draft. Its body {link} and lists what was done as short lines with \
-the same prefixes.
+{_pr_rule(task, link)}
 
-Your connector's limits are known and permitted, and this overrides only the signing and \
-local-validation rules of the repository's guides: your commits cannot be signed, and you cannot \
-build or run tests here. Commit through the connector anyway; still write the tests, and validate \
-through the pull request's CI after each push, fixing what fails. The pull request stays a draft: \
-end its body with a short list of what could not be verified, so maintainers can test and finish it. \
-Do not ask about signing or local validation. Missing samples, fixtures or a reference implementation \
-are not a reason to ask either: implement what the available documentation supports, test it with \
-data you construct, and list in the pull request body what stays unverified. The connector cannot \
-start workflows either: rely on the checks that run on their own (a draft may get only a fast tier), \
-do not ask to dispatch the others, and list them as not run.
-
-Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
+{_limits(task)}Never merge, never close the issue, never push to {task.base} directly. If something is unclear or \
 impossible, do not guess: ask one concrete question with options and your recommendation.
 
-{STATUS_LINE}"""
+{PATCH_STATUS_LINE if task.patch else STATUS_LINE}"""
 
 
 def nudge_message(pick: int = 0) -> str:
@@ -174,3 +161,88 @@ def explain_message() -> str:
 def answer_message(text: str, pick: int = 0) -> str:
     """S4.2 answer: the owner's words verbatim, then the status line reminder."""
     return text.rstrip() + "\n\n" + again(pick)
+
+
+PATCH_STATUS_LINE = """\
+When you stop, please finish your message with one status line, so I see at a glance where we are:
+Status: patch - one line of what the patch does (right after the code block with the series)
+Status: question - your question, the options and which one you would pick
+Status: stuck - why it cannot be done
+Status: working - what is left, if you have to stop before the patch is ready"""
+
+
+def _connector(task: Task) -> str:
+    if task.patch:  # S3.8
+        return (
+            "Your GitHub connector can read here but not write: use it to read the code and the "
+            "issue, then give me the change as a `git format-patch` series against "
+            f"{task.base} in one code block, and I'll apply it, sign it, push the branch and open "
+            "the draft pull request myself."
+        )
+    return (
+        "Please use your GitHub connector for everything on GitHub: reading the code, the issue, "
+        "creating the branch, committing, pushing and opening the pull request."
+    )
+
+
+def _pr_rule(task: Task, link: str) -> str:
+    if task.patch:
+        return (
+            "- One commit per concern in the series, each with a full commit message; I take the "
+            "first commit's subject as the pull request's title."
+        )
+    return (
+        f"- Open the pull request as a draft. Its body {link} and lists what was done as short "
+        "lines with the same prefixes."
+    )
+
+
+def _limits(task: Task) -> str:
+    if task.patch:
+        return (
+            "You cannot build or run tests here, and that is known and permitted: still write the "
+            "tests, and I'll run them through the pull request's CI. Missing samples, fixtures or a "
+            "reference implementation are not a reason to ask: implement what the available "
+            "documentation supports and test it with data you construct.\n\n"
+        )
+    return """Your connector's limits are known and permitted, and this overrides only the signing and \
+local-validation rules of the repository's guides: your commits cannot be signed, and you cannot \
+build or run tests here. Commit through the connector anyway; still write the tests, and validate \
+through the pull request's CI after each push, fixing what fails. The pull request stays a draft: \
+end its body with a short list of what could not be verified, so maintainers can test and finish it. \
+Do not ask about signing or local validation. Missing samples, fixtures or a reference implementation \
+are not a reason to ask either: implement what the available documentation supports, test it with \
+data you construct, and list in the pull request body what stays unverified. The connector cannot \
+start workflows either: rely on the checks that run on their own (a draft may get only a fast tier), \
+do not ask to dispatch the others, and list them as not run.
+
+"""
+
+
+def patch_review_message(findings: Iterable[str], branch: str, head: str, pick: int = 0) -> str:
+    """S3.8: findings in patch mode ask for new commits on top of the branch's head."""
+    lines = "\n".join(f"- {f}" for f in findings)
+    return (
+        f"Thanks! I applied your patch to `{branch}`; the review found:\n\n{lines}\n\n"
+        f"Please send only the new commits that fix this, as a `git format-patch` series made on "
+        f"top of `{branch}` at {head}, in one code block. "
+        "End with the status line again: Status: patch - what the new commits do."
+    )
+
+
+def patch_failed_message(error: str, base: str, at: str) -> str:
+    """S3.8: a patch that did not apply."""
+    return (
+        f"Your patch does not apply on `{base}` at {at}; git says:\n\n{error}\n\nCould you send "
+        "the whole series again, made against that commit, in one code block? "
+        "End with the status line again: Status: patch - what it does."
+    )
+
+
+def patch_missing_message() -> str:
+    """S3.8: a patch status line without a patch in the answer."""
+    return (
+        "I couldn't find the patch in your answer. Could you send the change as a "
+        "`git format-patch` series in one code block? "
+        "End with the status line again: Status: patch - what it does."
+    )

@@ -741,3 +741,67 @@ def test_a_repository_without_a_test_command_gets_a_note_S7_4() -> None:
     sup.run()
     t = store.load("t000012")
     assert t.state is TaskState.DONE and "local tests: no test command found" in t.notes
+
+
+SERIES_ANSWER = (
+    "Here you go:\n\n```patch\nFrom 1 Mon Sep 17 00:00:00 2001\nFrom: X <x@y>\n"
+    "Subject: [PATCH] + x\n"
+    "\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n```\n\nStatus: patch - + x"
+)
+
+
+def test_a_patch_answer_is_pushed_as_a_pull_request_and_reviewed_S3_8() -> None:
+    from tests.application.fakes import FakePatches
+
+    patches = FakePatches()
+    chat = FakeChat(lambda text, s: SERIES_ANSWER)
+    sup, store, _ = make(chat, None, 3, task(patch=True))
+    sup.patches = patches
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert t.pr == "https://github.com/octo/widgets/pull/77"
+    ((_tid, patch, summary),) = patches.delivered
+    assert "diff --git a/x b/x" in patch and summary == "+ x"
+
+
+def test_a_patch_that_does_not_apply_goes_back_into_the_chat_S3_8() -> None:
+    from tests.application.fakes import FakePatches
+    from web_ai_agent.ports import PatchRejected
+
+    patches = FakePatches([PatchRejected("error: patch failed: x:1", "main", "abc1234")])
+    chat = FakeChat(lambda text, s: SERIES_ANSWER)
+    sup, store, _ = make(chat, None, 3, task(patch=True))
+    sup.patches = patches
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    sent = chat.sessions[t.session_url or ""].sent
+    assert "does not apply on `main` at abc1234" in sent[1] and "patch failed: x:1" in sent[1]
+
+
+def test_signing_that_fails_fails_the_task_and_pushes_nothing_S3_8() -> None:
+    from tests.application.fakes import FakePatches
+    from web_ai_agent.ports import SigningFailed
+
+    patches = FakePatches([SigningFailed("no ssh agent")])
+    sup, store, _ = make(FakeChat(lambda text, s: SERIES_ANSWER), None, 3, task(patch=True))
+    sup.patches = patches
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.FAILED and "signing failed: no ssh agent" in t.reason
+
+
+def test_findings_on_a_patch_pull_request_ask_for_new_commits_on_the_head_S3_8() -> None:
+    from tests.application.fakes import FakePatches
+
+    url = "https://github.com/octo/widgets/pull/77"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("lint", "fail"),)), good_pr(url)]
+    chat = FakeChat(lambda text, s: SERIES_ANSWER)
+    sup, store, _ = make(chat, gh, 3, task(patch=True))
+    sup.patches = FakePatches()
+    sup.run()
+    t = store.load("t000012")
+    sent = chat.sessions[t.session_url or ""].sent
+    assert "on top of `feature/x` at abc1234" in sent[1] and "lint" in sent[1]

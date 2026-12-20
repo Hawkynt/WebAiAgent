@@ -353,3 +353,20 @@ class FakeLocalTests:
             return None
         n = self.looks[(key, sha)] = self.looks.get((key, sha), 0) + 1
         return self.outcome(sha) if n > self.ticks else None
+
+
+class FakePatches:
+    """S3.8: a scripted patch delivery; `fail` names errors to raise, in order."""
+
+    def __init__(self, fail: list[Exception] | None = None) -> None:
+        self.fail = list(fail or [])
+        self.delivered: list[tuple[str, str, str]] = []
+
+    def deliver(self, task, patch: str, summary: str):  # type: ignore[no-untyped-def]
+        from web_ai_agent.ports import Delivered
+
+        if self.fail:
+            raise self.fail.pop(0)
+        self.delivered.append((task.id, patch, summary))
+        url = task.pr or f"https://github.com/{task.repo}/pull/77"
+        return Delivered(pr=url, branch=task.branch_hint, head="head123")
