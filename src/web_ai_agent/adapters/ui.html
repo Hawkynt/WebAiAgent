@@ -21,6 +21,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
          background: var(--bg); color: var(--text); }
   header { display: flex; align-items: center; gap: 14px; padding: 10px 18px;
@@ -153,18 +154,106 @@
   .tk-k { color: #c678dd; } .tk-s { color: #98c379; } .tk-c { color: #7f848e; font-style: italic; }
   .tk-n { color: #d19a66; } .tk-p { color: #e06c75; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+
+  /* U9/U10: brand, dashboard, calm grid */
+  :root { --c-grey: #8a93a6; --c-lightblue: #3d9be9; --c-blue: #3b6fd8; --c-violet: #8b5cf6;
+          --c-amber: #d99a06; --c-orange: #e8792a; --c-green: #23a455; --c-red: #d1453b; }
+  header.brand { background: linear-gradient(100deg, #101a33 0%, #1d2f5e 55%, #3a2f74 100%);
+                 color: #eef2ff; border-bottom: 0; padding: 12px 18px; }
+  header.brand .sub { color: #b9c3e6; }
+  header.brand input { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25);
+                       border-radius: 6px; padding: 2px 6px; }
+  header.brand button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo svg { flex: 0 0 auto; }
+  .logo b { font-size: 18px; letter-spacing: .01em; display: block; }
+  .logo small { color: #b9c3e6; font-size: 12px; display: block; }
+  header.brand .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .live { display: inline-flex; align-items: center; gap: 6px; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 0 0 #3ddc84;
+            animation: beat 2s infinite; }
+  .live.off i { background: #f87171; animation: none; }
+  @keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(61,220,132,.7); } 70% { box-shadow: 0 0 0 8px rgba(61,220,132,0); }
+                    100% { box-shadow: 0 0 0 0 rgba(61,220,132,0); } }
+  .dash { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+  .dash h2 { margin-bottom: 8px; }
+  .pipe { display: flex; align-items: stretch; gap: 0; }
+  .stage { flex: 1 1 0; min-width: 0; text-align: center; padding: 10px 4px 8px; border-radius: 12px;
+           border: 1px solid var(--line); background: var(--bg); cursor: pointer; position: relative;
+           transition: transform .12s ease, border-color .12s ease; }
+  .stage:hover { transform: translateY(-2px); border-color: var(--edge); }
+  .stage.on { border-color: var(--edge); box-shadow: 0 0 0 2px var(--edge) inset; }
+  .stage .ico { font-size: 20px; line-height: 1; }
+  .stage .n { font-size: 26px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--edge); line-height: 1.2; }
+  .stage .n.zero { color: var(--muted); opacity: .55; }
+  .stage .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .stage.busy::after { content: ""; position: absolute; left: 10%; right: 10%; bottom: 3px; height: 3px; border-radius: 3px;
+                       background: linear-gradient(90deg, transparent, var(--edge), transparent);
+                       background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .flow { flex: 0 0 26px; align-self: center; height: 2px; position: relative;
+          background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
+  .flow.moving { background: repeating-linear-gradient(90deg, var(--c-blue) 0 6px, transparent 6px 10px);
+                 background-size: 20px 2px; animation: march .8s linear infinite; }
+  .flow::after { content: ""; position: absolute; right: -2px; top: -4px; border: 5px solid transparent;
+                 border-left-color: var(--line); }
+  .flow.moving::after { border-left-color: var(--c-blue); }
+  @keyframes march { from { background-position: 0 0; } to { background-position: 20px 0; } }
+  .aside { display: flex; gap: 8px; margin-top: 10px; }
+  .aside .stage { padding: 6px 4px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .aside .stage .n { font-size: 18px; }
+  .aside .stage.alert { background: color-mix(in srgb, var(--c-amber) 16%, var(--card)); animation: nudge 2.4s ease-in-out infinite; }
+  @keyframes nudge { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-amber) 35%, transparent); } }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
+  .tile { border-radius: 10px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); }
+  .tile .v { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .tile .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .tile .ring { float: right; }
+  .chart svg { width: 100%; height: 205px; display: block; }
+  .chart .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .chart .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .steps { display: flex; gap: 14px; align-items: center; justify-content: center; padding: 18px 8px; flex-wrap: wrap; }
+  .step { display: flex; gap: 10px; align-items: center; max-width: 260px; }
+  .step b { flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+            background: linear-gradient(135deg, var(--c-blue), var(--c-violet)); font-size: 16px; }
+  .step + .step::before { content: "→"; color: var(--muted); font-size: 20px; margin-right: 4px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 6px; border-radius: 999px;
+          font-size: 12.5px; font-weight: 600; background: color-mix(in srgb, var(--edge) 15%, transparent);
+          color: color-mix(in srgb, var(--edge) 80%, var(--text)); border: 1px solid color-mix(in srgb, var(--edge) 35%, transparent); }
+  .grid tbody tr { background: none !important; }
+  .grid tbody tr td:first-child { border-left: 4px solid var(--edge); }
+  .grid tbody tr:hover td { background: color-mix(in srgb, var(--edge) 7%, transparent); }
+  .grid .more { padding: 2px 8px; font-weight: 700; letter-spacing: .08em; }
+  .filter-chip { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; text-transform: none;
+                 letter-spacing: 0; padding: 1px 8px; border-radius: 999px; background: var(--s-lightblue); color: var(--text); }
+  details.more-opts > summary { margin: 0 0 8px; }
+  .hint { color: var(--muted); font-size: 13px; padding: 8px 0; line-height: 1.6; }
+  .basket li.hint { display: block; border: 0; white-space: normal; }
+  .hint b { color: var(--text); }
+  @media (max-width: 1100px) { .dash { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .flow.moving, .stage.busy::after, .live i, .aside .stage.alert { animation: none; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>🤖 WebAiAgent</h1>
-  <span class="sub" id="supervisor"></span>
+<header class="brand">
+  <div class="logo">
+    <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ea8ff"/><stop offset="1" stop-color="#b07cff"/></linearGradient></defs>
+      <rect x="1" y="1" width="36" height="36" rx="10" fill="url(#lg)"/>
+      <circle cx="11" cy="13" r="3.2" fill="#fff"/><circle cx="11" cy="26" r="3.2" fill="#fff" opacity=".75"/>
+      <path d="M11 16.5v6" stroke="#fff" stroke-width="2"/><circle cx="27" cy="19.5" r="3.6" fill="#fff"/>
+      <path d="M14 13h6a7 7 0 0 1 7 6.5" stroke="#fff" stroke-width="2" fill="none"/>
+    </svg>
+    <div><b>WebAiAgent</b><small>GitHub issues → pull requests, through your own ChatGPT</small></div>
+  </div>
+  <div class="right">
+  <span class="sub live" id="live"><i></i><span id="supervisor"></span></span>
   <label class="sub" id="parallel-box" hidden title="How many tasks run at once. More starts queued tasks at once; fewer lets the running ones finish.">
     at once <input type="number" id="parallel" min="1" max="50" style="width:4em"></label>
   <span class="sub" id="schedule-box" hidden title="When queued tasks may start (local time). To before from runs across midnight and belongs to the day it starts on; from = to is all day. Running tasks always finish.">
     🕘 <span id="schedule-text"></span>
     <button type="button" id="schedule-edit" style="width:auto;padding:2px 8px">edit</button></span>
-  <div class="chips" id="counts"></div>
+  </div>
 </header>
 <div class="banner" id="banner" hidden></div>
 <dialog id="schedule-dialog">
@@ -184,6 +273,27 @@
   </form>
 </dialog>
 <main>
+  <section class="card wide" id="dash-card">
+    <div class="dash" id="dash">
+      <div>
+        <h2>Pipeline <span class="muted small" style="text-transform:none;letter-spacing:0;font-weight:400">— click a stage to show its tasks</span></h2>
+        <div class="pipe" id="pipe"></div>
+        <div class="aside" id="aside"></div>
+        <div class="tiles" id="tiles"></div>
+      </div>
+      <div class="chart">
+        <h2><span class="grow">Last 24 hours</span>
+          <span class="legend"><span><i style="background:var(--c-green)"></i>done</span><span><i style="background:var(--c-red)"></i>failed</span></span></h2>
+        <svg id="chart" viewBox="0 0 480 205" preserveAspectRatio="none" role="img" aria-label="Tasks settled per hour"></svg>
+      </div>
+    </div>
+    <div class="steps" id="steps" hidden>
+      <div class="step"><b>1</b><span><strong>Add a repository</strong><br><span class="muted">its open issues are listed</span></span></div>
+      <div class="step"><b>2</b><span><strong>Pick issues</strong><br><span class="muted">click, Ctrl or Shift; double-click adds one</span></span></div>
+      <div class="step"><b>3</b><span><strong>Press Work</strong><br><span class="muted">each issue gets its own ChatGPT chat and comes back as a draft pull request</span></span></div>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Repositories</h2>
     <form class="row" id="repo-form">
@@ -232,6 +342,8 @@
       <select id="opt-thinking"><option value="">keep ChatGPT's choice</option>
         <option value="instant">Instant</option><option value="light">Light</option><option value="medium">Medium</option>
         <option value="high">High</option><option value="extra high">Extra High</option></select>
+    </div>
+    <details class="more-opts" id="more-opts"><summary>More options</summary><div class="opts">
       <label for="opt-project">Project</label>
       <div class="combo"><input type="text" id="opt-project" autocomplete="off" placeholder="no project" title="A ChatGPT project, by its name in the sidebar; a new name creates it"></div>
       <label for="opt-cleanup">When done</label>
@@ -243,12 +355,12 @@
         &nbsp;<label title="Mark the pull request ready once its review is clean"><input type="checkbox" id="opt-ready"> mark ready</label></div>
       <label>Tabs</label>
       <div><label title="Close a chat's tab while ChatGPT answers and look again every few minutes; ChatGPT keeps answering without it"><input type="checkbox" id="opt-park"> close tabs while it works</label></div>
-    </div>
+    </div></details>
     <button class="primary" id="work" disabled>▶ Work</button>
   </section>
 
   <section class="card wide">
-    <h2><span class="grow">Tasks</span>
+    <h2><span class="grow">Tasks <span class="filter-chip" id="stage-chip" hidden></span></span>
       <button type="button" id="remove-queued" style="width:auto" title="Delete every task that has not opened a chat yet (queued, or paused before it began); their issues can be picked again">🗑 Remove queued</button>
       <select id="show" style="width:auto"><option value="all">all</option>
         <option value="active">in flight</option><option value="settled">settled</option></select></h2>
@@ -654,11 +766,17 @@ function renderBasket() {
       el("span", {}, (b.number ? "#" + b.number : "📝") + " " + b.title),
       el("span", { class: "muted", style: "flex:0 0 auto" }, b.repo.split("/")[1]),
       el("button", { class: "x", title: "Take out", onclick: () => { basket.splice(k, 1); saveBasket(); renderIssues(); } }, "×"))));
-  if (!basket.length) $("basket").append(el("li", { class: "muted" }, "Empty — add issues on the left."));
+  if (!basket.length) $("basket").append(el("li", { class: "hint" },
+    "Pick issues on the left and press ", el("b", {}, "Add to basket"), " — or double-click one. Then press ", el("b", {}, "Work"), "."));
   $("work").disabled = !basket.length;
   $("work").textContent = basket.length ? "▶ Work " + basket.length + (basket.length === 1 ? " issue" : " issues") : "▶ Work";
 }
 $("clear-basket").addEventListener("click", () => { basket = []; saveBasket(); renderIssues(); });
+// U10: the folded options open by themselves when one of them is set.
+function openMoreOptions() {
+  if ($("opt-project").value.trim() || $("opt-cleanup").value !== "keep" || $("opt-fork").checked
+      || $("opt-ready").checked || $("opt-park").checked) $("more-opts").open = true;
+}
 $("work").addEventListener("click", async () => {
   const options = {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
@@ -718,6 +836,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
   $("opt-project").value = o.project || "";
   $("opt-cleanup").value = o.cleanup || "keep";
   $("opt-park").checked = !!o.park;
+  openMoreOptions();
 })();
 $("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));
 
@@ -893,9 +1012,92 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".ctx")) close
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 addEventListener("scroll", closeMenu, true);
 
+// U9: the dashboard. The numbers come from the server (domain `dashboard`).
+const STAGES = [["queued", "⏳", "queued", "grey", ["queued"]],
+                ["starting", "🚪", "starting", "lightblue", ["opening", "prompting"]],
+                ["working", "🤖", "working", "blue", ["working"]],
+                ["reviewing", "🔍", "reviewing", "violet", ["reviewing"]],
+                ["done", "✅", "done", "green", ["done"]]];
+const ASIDE = [["needs_you", "❓", "needs you", "amber", ["needs-input"]],
+               ["paused", "⏸️", "paused", "orange", ["paused"]],
+               ["failed", "❌", "failed", "red", ["failed"]]];
+let stageFilter = null;  // [label, states]
+function stageNode([key, icon, label, colour, states], n, small) {
+  const on = stageFilter && stageFilter[0] === label;
+  return el("div", { class: "stage" + (on ? " on" : "") + (n && ["starting", "working", "reviewing"].includes(key) ? " busy" : "")
+      + (small && key === "needs_you" && n ? " alert" : ""),
+    style: "--edge:var(--c-" + colour + ")", role: "button", tabindex: "0",
+    title: n + " " + label + (on ? " — click again to show all tasks" : " — click to show only these tasks"),
+    onclick: () => { stageFilter = on ? null : [label, states]; renderDash(); renderGrid(); } },
+    small ? "" : el("div", { class: "ico" }, icon),
+    el("div", { class: "n" + (n ? "" : " zero") }, (small ? icon + " " : "") + n),
+    el("div", { class: "lbl" }, label));
+}
+function ring(pct) {
+  const r = 15, c = 2 * Math.PI * r, svgNs = "http://www.w3.org/2000/svg";
+  const make = (tag, a) => { const n = document.createElementNS(svgNs, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); return n; };
+  const s = make("svg", { width: 36, height: 36, viewBox: "0 0 36 36", class: "ring" });
+  s.append(make("circle", { cx: 18, cy: 18, r, fill: "none", stroke: "var(--line)", "stroke-width": 4 }),
+           make("circle", { cx: 18, cy: 18, r, fill: "none", stroke: "var(--c-green)", "stroke-width": 4,
+             "stroke-dasharray": (c * (pct || 0) / 100).toFixed(1) + " " + c.toFixed(1), transform: "rotate(-90 18 18)", "stroke-linecap": "round" }));
+  return s;
+}
+function renderDash() {
+  const d = state.dashboard;
+  if (!d) { $("dash-card").hidden = true; return; }
+  $("dash-card").hidden = false;
+  $("dash").hidden = !d.total;
+  $("steps").hidden = !!d.total;
+  if (!d.total) return;
+  const nodes = [];
+  STAGES.forEach((st, k) => {
+    if (k) nodes.push(el("div", { class: "flow" + (d.pipeline[STAGES[k - 1][0]] && st[0] !== "done" || (st[0] === "done" && d.pipeline.reviewing) ? " moving" : "") }));
+    nodes.push(stageNode(st, d.pipeline[st[0]], false));
+  });
+  $("pipe").replaceChildren(...nodes);
+  $("aside").replaceChildren(...ASIDE.map((st) => stageNode(st, d.aside[st[0]], true)));
+  const tile = (v, k, title, extra) => el("div", { class: "tile", title }, extra || "", el("div", { class: "v" }, v), el("div", { class: "k" }, k));
+  $("tiles").replaceChildren(
+    tile(String(d.in_flight), "in flight", "Tasks a chat is working on right now (starting, working, reviewing)"),
+    tile(String(d.done_today), "done today", "Tasks done in the last 24 hours"),
+    tile(String(d.prs), "pull requests", "Tasks that opened a pull request"),
+    tile(d.success_rate == null ? "–" : d.success_rate + "%", "success", "Done of done and failed", d.success_rate == null ? "" : ring(d.success_rate)),
+    tile(d.median_minutes == null ? "–" : d.median_minutes + " min", "median time", "How long a done task took, from its chat opening to its reviewed pull request"));
+  drawChart(d.hours);
+}
+function drawChart(hours) {
+  const svgNs = "http://www.w3.org/2000/svg", W = 480, H = 205, top = 8, bottom = 18;
+  const make = (tag, a, text) => { const n = document.createElementNS(svgNs, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); if (text != null) n.textContent = text; return n; };
+  const max = Math.max(4, ...hours.map((h) => h.done + h.failed));  // a single task is not a full bar
+  const bw = W / hours.length, scale = (H - top - bottom) / max, parts = [];
+  for (let y = 0; y <= max; y += Math.max(1, Math.ceil(max / 3)))
+    parts.push(make("line", { x1: 0, x2: W, y1: H - bottom - y * scale, y2: H - bottom - y * scale, stroke: "var(--line)", "stroke-width": 1 }));
+  hours.forEach((h, k) => {
+    const x = k * bw + 2, w = bw - 4, ago = 23 - k;
+    const label = (ago ? ago + "–" + (ago + 1) + " h ago" : "the last hour") + ": " + h.done + " done, " + h.failed + " failed";
+    let y = H - bottom;
+    for (const [n, colour] of [[h.done, "var(--c-green)"], [h.failed, "var(--c-red)"]]) {
+      if (!n) continue;
+      const hgt = n * scale; y -= hgt;
+      const r = make("rect", { x, y, width: w, height: hgt, rx: 2, fill: colour });
+      r.append(make("title", {}, label));
+      parts.push(r);
+    }
+    if (!h.done && !h.failed) { const r = make("rect", { x, y: H - bottom - 2, width: w, height: 2, fill: "var(--line)" }); r.append(make("title", {}, label)); parts.push(r); }
+  });
+  for (const [k, t] of [[0, "24 h ago"], [12, "12 h"], [23, "now"]])
+    parts.push(make("text", { x: Math.min(W - 2, k * bw + bw / 2), y: H - 4, "font-size": 10, fill: "var(--muted)", "text-anchor": k === 0 ? "start" : k === 23 ? "end" : "middle" }, t));
+  parts.push(make("text", { x: 2, y: top + 8, "font-size": 10, fill: "var(--muted)" }, String(max)));
+  $("chart").replaceChildren(...parts);
+}
+
 function renderGrid() {
   const show = $("show").value;
   let tasks = state.tasks.filter((t) => show === "all" || (show === "settled") === !t.actions.includes("cancel"));
+  if (stageFilter) tasks = tasks.filter((t) => stageFilter[1].includes(t.state));
+  $("stage-chip").hidden = !stageFilter;
+  if (stageFilter) $("stage-chip").replaceChildren("only " + stageFilter[0] + " ",
+    el("button", { class: "x", title: "Show all tasks", onclick: () => { stageFilter = null; renderDash(); renderGrid(); } }, "✕"));
   if (sortKey !== "created_at")
     tasks = [...tasks].sort((a, b) => {
       const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
@@ -904,15 +1106,15 @@ function renderGrid() {
   for (const th of document.querySelectorAll("#grid th.sort"))
     th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.key === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : "");
   $("grid").tBodies[0].replaceChildren(...tasks.map((t) => {
-    const colour = "var(--s-" + t.colour + ")";
+    const colour = "var(--c-" + t.colour + ")";
     const settings = [t.project && "project " + t.project, t.model, t.thinking,
                       t.cleanup !== "keep" && t.cleanup + " when done",
                       t.park && "tab closed while it works"].filter(Boolean).join(" · ");
-    return el("tr", { style: "background:" + colour, "data-id": t.id, class: selTasks.has(t.id) ? "sel" : "",
+    return el("tr", { style: "--edge:" + colour, "data-id": t.id, class: selTasks.has(t.id) ? "sel" : "",
       onmousedown: (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); },
       onclick: (e) => { if (!e.target.closest("a, button")) pickTask(t.id, e); },
       oncontextmenu: (e) => taskMenu(t, e) },
-      el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, t.emoji + " " + t.state),
+      el("td", { class: "state", title: t.state + (t.why ? "\n\n" + t.why + "\n" : "") + (settings ? "\n" + settings : "") + "\n" + t.id }, el("span", { class: "pill" }, t.emoji + " " + t.state)),
       el("td", {}, t.repo),
       el("td", { class: "num" }, t.issue_url ? el("a", { href: t.issue_url, target: "_blank", rel: "noopener" }, t.issue) : t.issue),
       el("td", { class: "ell", title: t.title_full }, t.title),
@@ -926,9 +1128,15 @@ function renderGrid() {
         // A settled chat that was archived or deleted leads nowhere: only a kept or live one is linked.
         t.chat && (t.actions.includes("cancel") || t.cleanup === "keep")
           ? el("a", { href: t.chat, target: "_blank", rel: "noopener", title: t.chat }, "💬") : ""),
-      el("td", { class: "acts" }, t.actions.map((a) => el("button", {
-        class: a === "cancel" ? "danger" : a === "answer" ? "primary" : "",
-        onclick: () => act(t, a) }, { answer: "Answer", resume: "Resume", cancel: "Cancel", retry: "Retry", remove: "Remove" }[a]))));
+      el("td", { class: "acts" },
+        ...t.actions.filter((a) => ["answer", "resume", "retry"].includes(a)).map((a) => el("button", {
+          class: a === "answer" ? "primary" : "", onclick: () => act(t, a) },
+          { answer: "Answer", resume: "Resume", retry: "Retry" }[a])),
+        " ",
+        el("button", { class: "more", title: "More: cancel, remove, pull request, chat, conversation",
+          onclick: (e) => { const r = e.currentTarget.getBoundingClientRect();
+            if (!selTasks.has(t.id)) { selTasks.clear(); selTasks.add(t.id); taskAnchor = t.id; renderGrid(); }
+            taskMenu(t, { preventDefault() {}, clientX: r.right - 210, clientY: r.bottom + 4 }); } }, "⋯")));
   }));
   shownTasks = tasks.map((t) => t.id);
   renderTaskBar();
@@ -1079,13 +1287,8 @@ $("remove-queued").addEventListener("click", async () => {
 });
 
 function renderHeader() {
-  const counts = {};
-  for (const t of state.tasks) counts[t.state] = (counts[t.state] || 0) + 1;
-  $("counts").replaceChildren(...STATE_ORDER.filter((s) => counts[s]).map((s) => {
-    const t = state.tasks.find((x) => x.state === s);
-    return el("span", { class: "chip", style: "background:var(--s-" + t.colour + ")", title: counts[s] + " " + s }, t.emoji + " " + counts[s]);
-  }));
   $("supervisor").textContent = state.supervisor || "";
+  $("live").classList.remove("off");
   $("schedule-box").hidden = !state.schedule;
   if (state.schedule) {  // U5b
     $("schedule-text").textContent = state.schedule_text + (state.schedule_open ? "" : " · waiting for the schedule");
@@ -1109,11 +1312,13 @@ async function refresh() {
     state = await api("/api/state");
     fetchedAt = Date.now();
     renderHeader();
+    renderDash();
     renderRepos();
     renderGrid();
     renderBasket();
   } catch (err) {
-    $("supervisor").textContent = "⚠ the WebAiAgent server does not answer";
+    $("supervisor").textContent = "the WebAiAgent server does not answer";
+    $("live").classList.add("off");
   }
 }
 
@@ -1126,6 +1331,7 @@ setInterval(() => {
 }, 1000);
 function renderAll() {
   renderHeader();
+  renderDash();
   renderRepos();
   renderGrid();
   renderBasket();
@@ -1155,8 +1361,11 @@ function scene(name) {
     picked.forEach((x) => selTasks.add(x.id));
     renderGrid();
     const row = document.querySelector("#grid tbody tr.sel");
-    const at = row ? row.getBoundingClientRect() : { left: 400, top: 400 };
-    if (picked.length) taskMenu(picked[0], { preventDefault() {}, clientX: at.left + 260, clientY: at.top + 12 });
+    if (row) row.scrollIntoView({ block: "center" });
+    setTimeout(() => {  // after the scroll, which closes an open menu
+      const at = row ? row.getBoundingClientRect() : { left: 400, top: 400 };
+      if (picked.length) taskMenu(picked[0], { preventDefault() {}, clientX: at.left + 260, clientY: at.top + 12 });
+    }, 300);
   }
 }
 

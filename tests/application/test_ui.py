@@ -284,3 +284,9 @@ def test_the_schedule_is_shown_set_and_checked_U5b() -> None:
     assert state["schedule_text"] == "22:00-06:00 Mon-Fri"
     with pytest.raises(ValueError):
         ui.set_schedule({"start": "nope", "end": "06:00", "days": []})
+
+
+def test_the_state_carries_the_dashboard_U9() -> None:
+    ui, _store, _posted = service(Task(id="t1", repo="octo/widgets", created_at=0, issue=1))
+    d = ui.state()["dashboard"]
+    assert d["pipeline"]["queued"] == 1 and len(d["hours"]) == 24
