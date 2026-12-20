@@ -87,6 +87,11 @@ class Task:
     provider: str = "chatgpt"
     browser: str | None = None
     chat_url: str | None = None
+    model: str | None = None
+    thinking: str | None = None
+    project: str | None = None  # S3.3b
+    cleanup: str = "keep"  # S3.3c: keep | archive | delete
+    park: bool = False  # S3.3f: close the tab while the answer runs (S5.13)
     ready_when_done: bool = False
     commit_style: str = "house"
 
@@ -110,17 +115,24 @@ class Task:
     reloaded_at: float | None = None
     recoveries: int = 0
     nudges: int = 0
+    full_chats: int = 0  # S5.14
+    loading_waits: int = 0  # S5.11a
     reviews: int = 0
     backoff_until: float | None = None
+    parked_until: float | None = None  # S5.13: no tab until then
     backoff: float = 0.0
 
     # Result
     pr: str | None = None
+    pr_draft: bool | None = None
+    checks: tuple[int, int, int] = (0, 0, 0)  # passed, pending, failed at the last review
     question: str | None = None
     pending_answer: str | None = None
     findings: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     review_started_at: float | None = None
+    explanation: str | None = None  # S3.3e: the chat's own account of a failure
+    explain_asked_at: float | None = None
 
     @property
     def label(self) -> str:
@@ -143,6 +155,49 @@ class Task:
             reason=reason,
             history=(*self.history, Event(now, state.value, reason)),
         )
+
+    @property
+    def removable(self) -> bool:
+        """S3.5c: it never opened a chat."""
+        before = (TaskState.QUEUED, TaskState.OPENING)
+        if self.session_url is not None:
+            return False
+        return self.state is TaskState.QUEUED or (
+            self.state is TaskState.PAUSED and self.paused_from in before
+        )
+
+    def continued(self, now: float, why: str) -> Task:
+        """A task whose chat is full as a fresh attempt in a new chat (S5.14)."""
+        return replace(self.retried(now, why), full_chats=self.full_chats + 1)
+
+    def retried(self, now: float, why: str = "retried") -> Task:
+        """A failed task as a fresh attempt (S3.5a): a new chat; its identity, options, history and
+        pull request stay."""
+        fresh = Task(id=self.id, repo=self.repo, created_at=self.created_at)
+        keep = {
+            f: getattr(self, f)
+            for f in (
+                "issue",
+                "issue_title",
+                "issue_text",
+                "base",
+                "delivery",
+                "fork",
+                "provider",
+                "browser",
+                "chat_url",
+                "model",
+                "thinking",
+                "project",
+                "cleanup",
+                "park",
+                "ready_when_done",
+                "commit_style",
+                "history",
+                "pr",
+            )
+        }
+        return replace(fresh, **keep).moved(TaskState.QUEUED, why, now)
 
     def sent(self, message: str, last_answer: str, now: float, *, resend: bool = False) -> Task:
         """A message went into the session: the answer to beat (the newest one before it) and the
@@ -173,5 +228,6 @@ class Task:
         d["history"] = tuple(Event(**e) for e in d.get("history", ()))
         for key in ("findings", "notes"):
             d[key] = tuple(d.get(key, ()))
+        d["checks"] = tuple(d.get("checks", (0, 0, 0)))
         known = Task.__dataclass_fields__
         return Task(**{k: v for k, v in d.items() if k in known})

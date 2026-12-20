@@ -5,13 +5,27 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
+from .domain.issue import IssueNow, IssueSummary
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
+from .domain.transcript import Entry
 
 
 class BridgeUnreachable(Exception):
     """The bridge does not answer, or the browser is not connected (SPEC §6.1)."""
+
+
+class NoBrowserChosen(BridgeUnreachable):
+    """Several browsers are connected and the task names none (S5.9a)."""
+
+
+class GitHubError(RuntimeError):
+    """`gh` failed (S5.8)."""
+
+
+class GitHubUnreachable(GitHubError):
+    """`gh` could not reach GitHub: the network, not the request (S5.8)."""
 
 
 class TabMissing(Exception):
@@ -22,11 +36,28 @@ class ChatError(Exception):
     """The chat page did not do what was expected (a selector missed, a control never appeared)."""
 
 
+class UsageLimited(ChatError):
+    """The provider's usage limit stops a new chat (S5.10), until the time given if known."""
+
+    def __init__(self, message: str, until: float | None = None) -> None:
+        super().__init__(message)
+        self.until = until
+
+
 class Chat(Protocol):
     """One provider in one browser (SPEC §6)."""
 
     def open(self, url: str | None, say: str) -> int:
         """Open a new chat (or the given URL) in a new tab; wait for its composer; the tab id."""
+
+    def enter_project(self, tab: int, project: str, say: str) -> None:
+        """Start the chat in the provider's project of that name (S3.3b)."""
+
+    def remove(self, tab: int, how: str, say: str) -> None:
+        """Archive or delete the conversation in `tab` (S3.3c)."""
+
+    def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
+        """Pick the provider's model and thinking effort; None keeps the current choice."""
 
     def attach_connector(self, tab: int, say: str) -> None:
         """Attach the GitHub connector to the message being written."""
@@ -45,12 +76,24 @@ class Chat(Protocol):
     def reopen(self, url: str, say: str) -> int:
         """Open an existing session's URL in a new tab; the tab id."""
 
+    def wait_shown(self, tab: int, say: str) -> None:
+        """Wait until the reopened conversation in `tab` shows its messages."""
+
     def close(self, tab: int, say: str) -> None: ...
+
+    def transcript(self, tab: int, say: str) -> list[Entry]:
+        """The whole conversation shown in `tab` (S3.3d)."""
+
+    def projects(self, say: str) -> list[str]:
+        """The provider's project names (U4)."""
 
 
 class GitHub(Protocol):
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         """Title and body."""
+
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        """Open or closed, comment times, open pull requests that reference it (S3.5b)."""
 
     def default_branch(self, repo: str) -> str: ...
 
@@ -65,6 +108,17 @@ class GitHub(Protocol):
 
     def mark_ready(self, url: str) -> None: ...
 
+    def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
+        """Open issues, oldest first, each marked when an open pull request references it."""
+
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        """The one open pull request opened since `since` that references `issue` (S4.5)."""
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        """Repositories to suggest (U1)."""
+
+    def open_issue_count(self, repo: str) -> int: ...
+
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         """Open issues, oldest first, without those an open pull request already references."""
 
@@ -75,6 +129,28 @@ class Store(Protocol):
     def load(self, task_id: str) -> Task: ...
 
     def all(self) -> Iterable[Task]: ...
+
+    def delete(self, task_id: str) -> None: ...
+
+
+class Transcripts(Protocol):
+    """Copies of conversations (S3.3d)."""
+
+    def save(self, task_id: str, entries: list[Entry]) -> None: ...
+
+    def load(self, task_id: str) -> list[Entry] | None: ...
+
+    def has(self, task_id: str) -> bool: ...
+
+
+class Repos(Protocol):
+    """The repositories the UI offers (SPEC §9 U1)."""
+
+    def all(self) -> list[str]: ...
+
+    def add(self, repo: str) -> None: ...
+
+    def remove(self, repo: str) -> None: ...
 
 
 class Clock(Protocol):

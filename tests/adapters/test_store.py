@@ -1,0 +1,49 @@
+"""SPEC §3.6, §9 U1 — tasks and the repository list on disk."""
+
+from pathlib import Path
+
+import pytest
+
+from web_ai_agent.adapters.store import FileStore, RepoList
+from web_ai_agent.domain.task import Task, TaskState
+
+
+def test_a_task_survives_a_round_trip(tmp_path: Path) -> None:
+    store = FileStore(tmp_path)
+    t = Task(id="tabc123", repo="octo/widgets", created_at=1.0, issue=3, checks=(1, 2, 3))
+    t = t.moved(TaskState.OPENING, "started", 2.0)
+    store.save(t)
+    assert FileStore(tmp_path).load("tabc123") == t
+    assert [x.id for x in store.all()] == ["tabc123"]
+
+
+def test_repositories_are_added_once_kept_sorted_and_removed(tmp_path: Path) -> None:
+    repos = RepoList(tmp_path)
+    repos.add("octo/widgets")
+    repos.add("Hawkynt/WebAiAgent")
+    repos.add("octo/widgets")
+    assert RepoList(tmp_path).all() == ["Hawkynt/WebAiAgent", "octo/widgets"]
+    repos.remove("octo/widgets")
+    assert repos.all() == ["Hawkynt/WebAiAgent"]
+
+
+def test_a_malformed_repository_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        RepoList(tmp_path).add("not a repo")
+
+
+def test_a_task_is_deleted_S3_5c(tmp_path: Path) -> None:
+    store = FileStore(tmp_path)
+    store.save(Task(id="tabc123", repo="octo/widgets", created_at=1.0, issue=3))
+    store.delete("tabc123")
+    assert list(store.all()) == []
+
+
+def test_the_schedule_survives_a_restart_U5b(tmp_path: Path) -> None:
+    from web_ai_agent.adapters.store import Settings
+    from web_ai_agent.domain.schedule import Schedule
+
+    assert Settings(tmp_path).schedule() == Schedule()
+    nights = Schedule(start="22:00", end="06:00", days=frozenset({0, 1}))
+    Settings(tmp_path).save_schedule(nights)
+    assert Settings(tmp_path).schedule() == nights

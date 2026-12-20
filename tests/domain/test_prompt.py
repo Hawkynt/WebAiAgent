@@ -1,7 +1,14 @@
 """SPEC §4.1, §4.2 — what is said to the provider."""
 
-from web_ai_agent.domain.prompt import answer_message, nudge_message, review_message, work_prompt
-from web_ai_agent.domain.report import BEGIN, END
+from dataclasses import replace
+
+from web_ai_agent.domain.prompt import (
+    WORDINGS,
+    answer_message,
+    nudge_message,
+    review_message,
+    work_prompt,
+)
 from web_ai_agent.domain.task import Delivery, Task
 
 ISSUE_TASK = Task(
@@ -42,8 +49,7 @@ def test_the_work_prompt_has_its_parts_in_the_specified_order() -> None:
         "feature/12-sort-widgets-by-name",
         "draft",
         "question",
-        BEGIN,
-        END,
+        "Status: done",
     )
 
 
@@ -72,13 +78,53 @@ def test_the_repository_rules_win_over_the_defaults() -> None:
     assert "they win" in work_prompt(ISSUE_TASK)
 
 
-def test_every_follow_up_asks_for_the_report() -> None:
-    for message in (
-        nudge_message(),
-        review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3"),
-        answer_message("Take option B."),
+def _follow_ups(pick: int) -> tuple[str, ...]:
+    return (
+        nudge_message(pick),
+        review_message(["checks failed: build"], "https://github.com/octo/widgets/pull/3", pick),
+        answer_message("Take option B.", pick),
+    )
+
+
+def test_every_follow_up_asks_for_the_status_line_in_every_wording() -> None:
+    for pick in range(WORDINGS):
+        for message in _follow_ups(pick):
+            assert "status line" in message.lower(), message
+
+
+def test_follow_ups_come_in_several_wordings_that_keep_their_content_S4_2() -> None:
+    nudges = {nudge_message(pick) for pick in range(WORDINGS)}
+    assert len(nudges) == WORDINGS >= 4
+    reviews = {review_message(["no test changed"], "PR-URL", pick) for pick in range(WORDINGS)}
+    assert len(reviews) == WORDINGS
+    for r in reviews:
+        assert "- no test changed" in r and "PR-URL" in r and "same branch" in r
+    for pick in range(WORDINGS):
+        assert answer_message("Take option B.", pick).startswith("Take option B.")
+    assert nudge_message(WORDINGS) == nudge_message(0)
+
+
+def test_nothing_reads_like_a_tool_wrote_it() -> None:
+    messages = (
+        work_prompt(ISSUE_TASK),
+        work_prompt(TEXT_TASK),
+        *(m for pick in range(WORDINGS) for m in _follow_ups(pick)),
+    )
+    for m in messages:
+        for marker in ("WEBAIAGENT", "webaiagent", "```", "JSON", "You are a"):
+            assert marker not in m, (marker, m[:80])
+
+
+def test_the_status_line_lists_each_word_the_parser_reads() -> None:
+    p = work_prompt(ISSUE_TASK)
+    for word in (
+        "Status: done",
+        "Status: updated",
+        "Status: question",
+        "Status: stuck",
+        "Status: working",
     ):
-        assert BEGIN in message and END in message
+        assert word in p
 
 
 def test_the_review_message_lists_each_finding_and_keeps_the_branch() -> None:
@@ -93,3 +139,34 @@ def test_the_owners_answer_is_sent_verbatim() -> None:
     assert answer_message("Take option B.\nKeep it small.").startswith(
         "Take option B.\nKeep it small."
     )
+
+
+def test_the_connectors_limits_are_permitted_and_the_pull_request_stays_a_draft() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "cannot be signed" in p
+    assert "pull request's CI" in p
+    assert "stays a draft" in p
+    assert "could not be verified" in p
+
+
+def test_the_permission_comes_after_the_repository_rules_and_before_the_report() -> None:
+    order(work_prompt(ISSUE_TASK), "they win", "cannot be signed", "question", "Status: done")
+
+
+def test_missing_samples_or_oracles_are_not_a_reason_to_ask() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "samples, fixtures or a reference implementation" in p
+    order(p, "cannot be signed", "samples, fixtures", "question")
+
+
+def test_checks_the_connector_cannot_start_are_listed_not_asked_about() -> None:
+    p = work_prompt(ISSUE_TASK)
+    assert "cannot start workflows" in p
+    order(p, "samples, fixtures", "cannot start workflows", "question")
+
+
+def test_a_retried_task_with_a_pull_request_continues_it_S3_5a() -> None:
+    pr = "https://github.com/octo/widgets/pull/9"
+    text = work_prompt(replace(ISSUE_TASK, pr=pr))
+    assert pr in text and "instead of opening another" in text
+    assert "instead of opening another" not in work_prompt(ISSUE_TASK)

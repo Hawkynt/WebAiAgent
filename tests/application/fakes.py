@@ -3,22 +3,37 @@
 from __future__ import annotations
 
 import itertools
-import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from web_ai_agent.domain.report import BEGIN, END
+from web_ai_agent.domain.issue import IssueNow, IssueSummary
 from web_ai_agent.domain.review import Check, Commit, PullRequestFacts
 from web_ai_agent.domain.supervision import Look, Observation
 from web_ai_agent.domain.task import Task
-from web_ai_agent.ports import ChatError, TabMissing
+from web_ai_agent.domain.transcript import Block, Entry, Kind, Role
+from web_ai_agent.ports import (
+    ChatError,
+    GitHubUnreachable,
+    NoBrowserChosen,
+    TabMissing,
+    UsageLimited,
+)
+
+_WORD = {
+    "pr-opened": "done",
+    "pr-updated": "updated",
+    "needs-input": "question",
+    "failed": "stuck",
+    "working": "working",
+}
 
 
 def report(*lines: str) -> str:
-    """An answer ending in a JSON report, built from `key: value` strings; flattened like the
+    """An answer ending in a status line, built from `key: value` strings; flattened like the
     `innerText` of a chat answer that was not laid out."""
-    fields = dict(line.split(": ", 1) for line in lines)
-    return "ChatGPT said:Work done.jsonCopy code" + BEGIN + json.dumps(fields) + END
+    f = dict(line.split(": ", 1) for line in lines)
+    value = " - ".join(v for k, v in f.items() if k != "status")
+    return f"ChatGPT said:Work done.Status: {_WORD[f['status']]} - {value}"
 
 
 def pr_report(n: int, repo: str = "octo/widgets") -> str:
@@ -49,6 +64,9 @@ class MemoryStore:
     def all(self) -> Iterable[Task]:
         return sorted(self.tasks.values(), key=lambda t: t.created_at)
 
+    def delete(self, task_id: str) -> None:
+        del self.tasks[task_id]
+
 
 @dataclass
 class Session:
@@ -58,6 +76,8 @@ class Session:
     pending: str | None = None
     sent: list[str] = field(default_factory=list)
     connector: bool = False
+    full: bool = False  # S5.14: answers no message any more
+    full_after: int | None = None  # the chat is full once more messages than this were sent
 
 
 class FakeChat:
@@ -72,6 +92,11 @@ class FakeChat:
         self.signed_out = False
         self.fail_attach = False
         self.events: list[str] = []
+        self.fail_remove = False
+        self.no_browser = False
+        self.limited_until: float | None = None  # S5.10: out of usage until then
+        self.clock: Clock | None = None
+        self.choose_limited = False  # S5.10: a new chat offers only Instant
 
     # test controls
     def close_tab(self, tab: int) -> None:
@@ -79,6 +104,8 @@ class FakeChat:
 
     # the port
     def open(self, url: str | None, say: str) -> int:
+        if self.no_browser:
+            raise NoBrowserChosen("several browsers are connected (firefox, vivaldi)")
         tab = next(self.ids)
         if url and url in self.sessions:
             self.tabs[tab] = self.sessions[url]
@@ -89,6 +116,21 @@ class FakeChat:
 
     def reopen(self, url: str, say: str) -> int:
         return self.open(url, say)
+
+    def wait_shown(self, tab: int, say: str) -> None:
+        self._session(tab)
+
+    def choose(self, tab: int, model: str | None, thinking: str | None, say: str) -> None:
+        self.events.append(f"choose {tab} {model} {thinking}")
+        if self.choose_limited:
+            raise UsageLimited("thinking level high not offered (instant)")
+
+    def _limited(self) -> bool:
+        return (
+            self.limited_until is not None
+            and self.clock is not None
+            and self.clock.now() < self.limited_until
+        )
 
     def attach_connector(self, tab: int, say: str) -> None:
         if self.fail_attach:
@@ -101,6 +143,8 @@ class FakeChat:
             s.url = f"https://chat.example/c/{tab}"
             self.sessions[s.url] = s
         s.sent.append(text)
+        if s.full_after is not None and len(s.sent) > s.full_after:
+            s.full = True
         s.pending = text
         s.generating_ticks = self.generating
 
@@ -109,7 +153,11 @@ class FakeChat:
             return Observation(Look.TAB_MISSING)
         if self.signed_out:
             return Observation(Look.LOGGED_OUT)
+        if self._limited():
+            return Observation(Look.RATE_LIMITED, limit_until=self.limited_until)
         s = self.tabs[tab]
+        if s.full:
+            return Observation(Look.FULL, url=s.url)
         if s.pending is not None:
             if s.generating_ticks > 0:
                 s.generating_ticks -= 1
@@ -126,7 +174,28 @@ class FakeChat:
         pass
 
     def close(self, tab: int, say: str) -> None:
+        self.events.append(f"close {tab}")
         self.tabs.pop(tab, None)
+
+    def enter_project(self, tab: int, project: str, say: str) -> None:
+        self.events.append(f"project {tab} {project}")
+
+    def remove(self, tab: int, how: str, say: str) -> None:
+        if self.fail_remove:
+            raise ChatError("Delete not in the chat menu")
+        self.events.append(f"{how} {tab}")
+
+    def transcript(self, tab: int, say: str) -> list[Entry]:
+        s = self._session(tab)
+        self.events.append(f"copy {tab}")
+        out: list[Entry] = []
+        for sent, (_, answer) in zip(s.sent, s.answers, strict=False):
+            out.append(Entry(Role.PROMPT, (Block(Kind.TEXT, sent),)))
+            out.append(Entry(Role.ANSWER, (Block(Kind.TEXT, answer),)))
+        return out
+
+    def projects(self, say: str) -> list[str]:
+        return ["GitHub", "Work"]
 
     def _session(self, tab: int) -> Session:
         if tab not in self.tabs:
@@ -160,6 +229,13 @@ class FakeGitHub:
         self.prs: dict[str, list[PullRequestFacts]] = {}
         self.ready: list[str] = []
         self.issues: dict[tuple[str, int], tuple[str, str]] = {}
+        self.listed: dict[str, list[IssueSummary]] = {}
+        self.found: str | None = None  # S4.5
+        self.away = 0  # S5.8: this many calls fail as if GitHub were unreachable
+        self.now: dict[tuple[str, int], IssueNow] = {}  # S3.5b; open, no news by default
+
+    def issue_now(self, repo: str, number: int) -> IssueNow:
+        return self.now.get((repo, number), IssueNow(open=True))
 
     def issue(self, repo: str, number: int) -> tuple[str, str]:
         return self.issues.get((repo, number), (f"Issue {number}", "body"))
@@ -177,6 +253,9 @@ class FakeGitHub:
         return 99
 
     def pull_request(self, url: str) -> PullRequestFacts:
+        if self.away:
+            self.away -= 1
+            raise GitHubUnreachable("net/http: TLS handshake timeout")
         seq = self.prs.get(url) or [good_pr(url)]
         return seq.pop(0) if len(seq) > 1 else seq[0]
 
@@ -185,3 +264,56 @@ class FakeGitHub:
 
     def open_issues(self, repo: str, label: str | None, limit: int) -> list[tuple[int, str]]:
         return []
+
+    def issue_summaries(self, repo: str, label: str | None = None) -> list[IssueSummary]:
+        return list(self.listed.get(repo, []))
+
+    def pr_for_issue(self, repo: str, issue: int, since: float) -> str | None:
+        return self.found
+
+    def repo_names(self, owner: str = "") -> list[str]:
+        return ["octo/widgets", "octo/gadgets"]
+
+    def open_issue_count(self, repo: str) -> int:
+        return len(self.listed.get(repo, []))
+
+
+class MemoryTranscripts:
+    def __init__(self) -> None:
+        self.copies: dict[str, list[Entry]] = {}
+
+    def save(self, task_id: str, entries: list[Entry]) -> None:
+        self.copies[task_id] = entries
+
+    def load(self, task_id: str) -> list[Entry] | None:
+        return self.copies.get(task_id)
+
+    def has(self, task_id: str) -> bool:
+        return task_id in self.copies
+
+
+class MemoryRepos:
+    def __init__(self, *repos: str) -> None:
+        self.repos = set(repos)
+
+    def all(self) -> list[str]:
+        return sorted(self.repos, key=str.lower)
+
+    def add(self, repo: str) -> None:
+        self.repos.add(repo)
+
+    def remove(self, repo: str) -> None:
+        self.repos.discard(repo)
+
+
+class MemorySettings:
+    def __init__(self) -> None:
+        from web_ai_agent.domain.schedule import Schedule
+
+        self.saved = Schedule()
+
+    def schedule(self):  # type: ignore[no-untyped-def]
+        return self.saved
+
+    def save_schedule(self, schedule) -> None:  # type: ignore[no-untyped-def]
+        self.saved = schedule
