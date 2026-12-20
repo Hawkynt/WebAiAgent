@@ -170,8 +170,9 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
   with parallel tasks and recovery; JSON task store; CLI; CI.
 - [x] **F0.1 Page** — `webaiagent ui`: dashboard, repositories, issues, basket, model and thinking, a
   live task grid; a demo mode whose screenshots CI refreshes.
-- [ ] **F1 Live hardening** — confirm the retry, error, usage-limit and signed-out selectors on real
-  occurrences; a recorded-page fixture per look; an opt-in `live` test tier.
+- [x] **F1 Live hardening** — `pytest -m live` re-checks the selector table on the real chatgpt.com
+  (opens one chat in the background, attaches GitHub, sends nothing); seen pages are fixtures. The
+  retry control and the signed-out page remain unobserved hypotheses.
 - [x] **F2 Local verification** — `--local-tests` (the basket's "run the tests here"): the pull
   request's head commit is cloned under `~/tmp`, the test command its guides document runs in the
   background, failures go back into the chat. Opt-in: it runs the pull request's code.

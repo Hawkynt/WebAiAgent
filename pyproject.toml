@@ -44,7 +44,7 @@ packages = ["src/web_ai_agent"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not live'"  # `pytest -m live` for the live tier
 markers = [
   "live: drives the real bridge and a real chat site — never in CI",
 ]

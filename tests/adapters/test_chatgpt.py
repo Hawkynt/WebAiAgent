@@ -18,6 +18,14 @@ FORM = {
         {"tag": "div", "cls": "ProseMirror", "attrs": ["role=textbox", "data-composer-markdown="]}
     ],
 }
+FORM_2026_12_20 = {  # outline of chatgpt.com's composer form, 2026-12-20 (SPEC §6.2 note 2)
+    "tag": "form",
+    "attrs": ["data-composer-placement=thread", "data-thread-find-composer=true"],
+    "kids": [
+        {"tag": "div", "cls": "ProseMirror", "attrs": ["role=textbox", "data-composer-markdown="]},
+        {"tag": "button", "attrs": ["data-composer-primary-action=", "aria-label=Send"]},
+    ],
+}
 TURN_DONE = {
     "tag": "div",
     "attrs": ["data-virtualized-turn="],
@@ -793,3 +801,8 @@ def test_the_composer_form_of_2026_12_20_is_recognised_S6_2() -> None:
     # The form lost data-chatgpt-composer: form[data-composer-placement][data-thread-find-composer]
     assert "form[data-thread-find-composer]" in SELECTORS["form"].split(", ")
     assert "form[data-chatgpt-composer]" in SELECTORS["form"].split(", ")  # older rollouts
+
+
+def test_the_composer_form_of_2026_12_20_reads_as_idle_S6_2() -> None:
+    o = ChatGpt(page(form=FORM_2026_12_20)).observe(9, "s")
+    assert o.look.value == "idle", o

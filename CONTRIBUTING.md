@@ -13,6 +13,7 @@ Thanks for helping improve **WebAiAgent**. Coding agents must also read [`AGENTS
 uv venv && uv pip install -e '.[dev]'      # or: python -m venv .venv && pip install -e '.[dev]'
 ruff check . && ruff format --check . && mypy
 pytest -q
+pytest -m live        # opt-in: the selectors against the real chatgpt.com (bridge + signed-in browser)
 ```
 
 New behaviour is test-first: write the requirement into `docs/SPEC.md`, add the failing test named
