@@ -111,3 +111,23 @@ def test_a_missing_fork_is_created() -> None:
 def test_filing_an_issue_returns_its_number() -> None:
     gh = Gh({"issue create": "https://github.com/octo/widgets/issues/41\n"})
     assert GhCli(gh).file_issue("octo/widgets", "t", "b") == 41
+
+
+def test_issues_carry_labels_and_whether_a_pull_request_references_them() -> None:
+    gh = Gh(
+        {
+            "issue list": [
+                {
+                    "number": 9,
+                    "title": "c",
+                    "labels": [{"name": "bug"}],
+                    "url": "u9",
+                    "createdAt": "2026-12-01T00:00:00Z",
+                },
+                {"number": 5, "title": "b", "labels": [], "url": "u5", "createdAt": "x"},
+            ],
+            "pr list": [{"body": "Closes #5", "closingIssuesReferences": []}],
+        }
+    )
+    issues = GhCli(gh).issue_summaries("octo/widgets")
+    assert [(i.number, i.labels, i.has_pr) for i in issues] == [(5, (), True), (9, ("bug",), False)]

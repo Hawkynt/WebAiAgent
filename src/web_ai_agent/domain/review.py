@@ -110,3 +110,9 @@ def review(pr: PullRequestFacts, task: Task) -> ReviewResult:
     if unsigned:
         notes.append(f"commits not signed: {', '.join(unsigned)} (a squash merge signs the result)")
     return ReviewResult(tuple(blocking), tuple(notes), pending)
+
+
+def check_counts(pr: PullRequestFacts) -> tuple[int, int, int]:
+    """Passed, pending and failed checks; skipped ones are not counted."""
+    states = [c.state for c in pr.checks]
+    return states.count("pass"), states.count("pending"), states.count("fail")

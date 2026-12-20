@@ -1,0 +1,132 @@
+"""SPEC §9 — what the local UI does, without HTTP."""
+
+from collections.abc import Callable
+from dataclasses import replace
+
+import pytest
+
+from tests.application.fakes import FakeGitHub, MemoryRepos, MemoryStore
+from web_ai_agent.application.tasks import TaskFactory
+from web_ai_agent.application.ui import UiService
+from web_ai_agent.domain.issue import IssueSummary
+from web_ai_agent.domain.task import Task, TaskState
+
+NOW = 5000.0
+
+
+def issue(n: int, has_pr: bool = False) -> IssueSummary:
+    return IssueSummary(n, f"Issue {n}", ("bug",), f"https://x/{n}", "2026-12-01", has_pr)
+
+
+def service(
+    *tasks: Task, gh: FakeGitHub | None = None
+) -> tuple[UiService, MemoryStore, list[Callable[[], None]]]:
+    store = MemoryStore()
+    for t in tasks:
+        store.save(t)
+    gh = gh or FakeGitHub()
+    posted: list[Callable[[], None]] = []
+    ui = UiService(
+        store, MemoryRepos("octo/widgets"), gh, TaskFactory(gh, lambda: NOW), posted.append,
+        lambda: NOW,
+    )  # fmt: skip
+    return ui, store, posted
+
+
+def test_repositories_are_listed_added_and_removed_U1() -> None:
+    ui, _, _ = service()
+    ui.add_repo(" Hawkynt/WebAiAgent ")
+    assert ui.state()["repos"] == ["Hawkynt/WebAiAgent", "octo/widgets"]
+    ui.remove_repo("octo/widgets")
+    assert ui.state()["repos"] == ["Hawkynt/WebAiAgent"]
+
+
+def test_a_malformed_repository_is_refused_U1() -> None:
+    ui, _, _ = service()
+    with pytest.raises(ValueError):
+        ui.add_repo("nope")
+
+
+def test_issues_carry_the_task_already_working_on_them_U2() -> None:
+    gh = FakeGitHub()
+    gh.listed["octo/widgets"] = [issue(1), issue(2, has_pr=True), issue(3)]
+    working = Task(id="t1", repo="octo/widgets", created_at=0, issue=3, state=TaskState.WORKING)
+    done = Task(id="t2", repo="octo/widgets", created_at=0, issue=1, state=TaskState.DONE)
+    ui, _, _ = service(working, done, gh=gh)
+    listed = ui.issues("octo/widgets")
+    assert [(i["number"], i["has_pr"], i["task"]) for i in listed] == [
+        (1, False, None),
+        (2, True, None),
+        (3, False, {"id": "t1", "state": "working", "emoji": "🤖"}),
+    ]
+
+
+def test_work_creates_one_queued_task_per_basket_item_with_the_options_U4() -> None:
+    ui, store, _ = service()
+    result = ui.work(
+        [
+            {"repo": "octo/widgets", "number": 4, "title": "Sort"},
+            {"repo": "octo/widgets", "title": "Dark theme", "text": "follow the system"},
+        ],
+        {"model": "GPT-6", "thinking": "Medium", "browser": "vivaldi"},
+    )
+    assert result["errors"] == []
+    tasks = sorted(store.all(), key=lambda t: t.issue or 0)
+    assert [(t.issue, t.issue_title, t.state) for t in tasks] == [
+        (None, "Dark theme", TaskState.QUEUED),
+        (4, "Sort", TaskState.QUEUED),
+    ]
+    assert {(t.model, t.thinking, t.browser) for t in tasks} == {("GPT-6", "medium", "vivaldi")}
+    assert sorted(result["created"]) == sorted(t.id for t in tasks)
+
+
+def test_an_issue_already_in_flight_is_not_worked_twice_U4() -> None:
+    working = Task(id="t1", repo="octo/widgets", created_at=0, issue=3, state=TaskState.WORKING)
+    ui, store, _ = service(working)
+    result = ui.work([{"repo": "octo/widgets", "number": 3}], {})
+    assert result["created"] == []
+    assert "t1" in result["errors"][0]
+    assert len(list(store.all())) == 1
+
+
+def test_a_bad_item_does_not_stop_the_others_U4() -> None:
+    ui, _, _ = service()
+    result = ui.work([{"repo": "bad"}, {"repo": "octo/widgets", "number": 5}], {})
+    assert len(result["created"]) == 1
+    assert len(result["errors"]) == 1
+
+
+def test_the_grid_lists_tasks_newest_first_U5() -> None:
+    old = Task(id="t1", repo="octo/widgets", created_at=1, issue=1)
+    new = Task(id="t2", repo="octo/widgets", created_at=2, issue=2)
+    ui, _, _ = service(old, new)
+    assert [r["id"] for r in ui.state()["tasks"]] == ["t2", "t1"]
+
+
+def test_answer_cancel_and_resume_go_through_the_supervisor_U8() -> None:
+    asking = Task(id="t1", repo="octo/widgets", created_at=0, issue=1, state=TaskState.NEEDS_INPUT)
+    ui, store, posted = service(asking)
+    ui.answer("t1", "B")
+    assert store.load("t1").pending_answer is None  # not yet: the supervisor's thread runs it
+    posted.pop()()
+    assert store.load("t1").pending_answer == "B"
+    ui.cancel("t1")
+    posted.pop()()
+    assert store.load("t1").state is TaskState.FAILED
+
+
+def test_an_answer_to_a_task_that_does_not_wait_is_refused_at_once_U8() -> None:
+    ui, _, posted = service(replace(Task(id="t1", repo="o/r", created_at=0), state=TaskState.DONE))
+    with pytest.raises(ValueError, match="does not wait"):
+        ui.answer("t1", "B")
+    assert posted == []
+
+
+def test_the_demo_shows_a_task_in_every_state_U7() -> None:
+    from web_ai_agent.application import demo
+
+    ui = demo.service(lambda: NOW)
+    state = ui.state()
+    assert {r["state"] for r in state["tasks"]} == {s.value for s in TaskState}
+    assert state["repos"] and ui.issues(state["repos"][-1])
+    assert ui.work([{"repo": "octo/widgets", "number": 28}], {})["errors"] == []

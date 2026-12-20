@@ -8,8 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from . import __version__
@@ -17,8 +16,10 @@ from .adapters.bridge import Bridge
 from .adapters.chatgpt import ChatGpt
 from .adapters.github import GhCli
 from .adapters.store import FileStore, Lock
+from .application import control
 from .application.supervisor import Supervisor
-from .domain.task import Delivery, Task, TaskState, new_task_id, parse_issue, parse_repo
+from .application.tasks import TaskFactory, WorkOptions
+from .domain.task import Task, TaskState, parse_issue, parse_repo
 from .ports import Chat, GitHub
 
 EXIT_OK, EXIT_UNSETTLED, EXIT_USAGE = 0, 1, 2
@@ -97,6 +98,13 @@ def parser() -> argparse.ArgumentParser:
     cancel = sub.add_parser("cancel", help="give up a task")
     cancel.add_argument("task")
 
+    ui = sub.add_parser("ui", help="the local page: repositories, issues, basket, task grid")
+    ui.add_argument("--port", type=int, default=8766, help="page port (default 8766)")
+    ui.add_argument("--bridge-port", type=int, default=8765, help="bridge port (default 8765)")
+    ui.add_argument("--parallel", type=int, default=3, help="tasks at once (default 3)")
+    ui.add_argument("--open", action="store_true", help="open the page in the default browser")
+    ui.add_argument("--demo", action="store_true", help="invented data; nothing is sent")
+
     doctor = sub.add_parser("doctor", help="check the bridge, the browsers and gh")
     doctor.add_argument("--port", type=int, default=8765)
     return p
@@ -119,49 +127,46 @@ def _browser(args: argparse.Namespace) -> str | None:
     return names[0] if names else None
 
 
-def _new_task(
-    gh: GitHub, args: argparse.Namespace, repo: str, browser: str | None, **kw: object
-) -> Task:
-    delivery, fork = Delivery.DIRECT, None
-    if args.fork or not gh.can_push(repo):
-        delivery, fork = Delivery.FORK, gh.ensure_fork(repo)
-    return Task(
-        id=new_task_id(),
-        repo=repo,
-        created_at=time.time(),
-        base=args.base or gh.default_branch(repo),
-        delivery=delivery,
-        fork=fork,
+def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
+    return WorkOptions(
         browser=browser,
+        fork=args.fork,
+        ready=args.ready,
+        base=args.base,
         chat_url=args.chat_url,
-        ready_when_done=args.ready,
         commit_style=args.commit_style,
         model=args.model,
         thinking=args.thinking,
-        **kw,  # type: ignore[arg-type]
     )
 
 
 def _tasks_for_run(gh: GitHub, args: argparse.Namespace, browser: str | None) -> list[Task]:
+    make, options = TaskFactory(gh, time.time), _options(args, browser)
     tasks = []
     for ref in args.issues:
         repo, number = parse_issue(ref)
-        title, _ = gh.issue(repo, number)
-        tasks.append(_new_task(gh, args, repo, browser, issue=number, issue_title=title))
+        tasks.append(make.for_issue(repo, number, options))
     text = args.text_file.read_text(encoding="utf-8") if args.text_file else args.text
     if text:
         if not args.repo:
             raise SystemExit("a text issue needs --repo owner/name")
         repo = parse_repo(args.repo)
-        title = args.title or text.strip().splitlines()[0][:80]
-        if args.file_issue:
-            number = gh.file_issue(repo, title, text)
-            tasks.append(_new_task(gh, args, repo, browser, issue=number, issue_title=title))
-        else:
-            tasks.append(_new_task(gh, args, repo, browser, issue_title=title, issue_text=text))
+        tasks.append(make.for_text(repo, text, options, args.title or "", args.file_issue))
     if not tasks:
         raise SystemExit("nothing to do: give owner/repo#n or --repo with --text")
     return tasks
+
+
+def _chats(port: int) -> Callable[[Task], Chat]:
+    """One ChatGPT adapter per browser a task names."""
+    chats: dict[str | None, Chat] = {}
+
+    def chat_for(t: Task) -> Chat:
+        if t.browser not in chats:
+            chats[t.browser] = ChatGpt(Bridge(port=port, browser=t.browser))
+        return chats[t.browser]
+
+    return chat_for
 
 
 def _supervise(
@@ -170,14 +175,7 @@ def _supervise(
     if not lock.acquire():
         print(f"a supervisor is already running (pid {lock.holder()}); it takes the tasks over")
         return EXIT_OK
-    chats: dict[str | None, Chat] = {}
-
-    def chat_for(t: Task) -> Chat:
-        if t.browser not in chats:
-            chats[t.browser] = ChatGpt(Bridge(port=args.port, browser=t.browser))
-        return chats[t.browser]
-
-    sup = Supervisor(store, chat_for, GhCli(), RealClock(), parallel=args.parallel)
+    sup = Supervisor(store, _chats(args.port), GhCli(), RealClock(), parallel=args.parallel)
     try:
         sup.run(watch=watch)
     except KeyboardInterrupt:
@@ -223,6 +221,91 @@ def doctor(port: int) -> int:
     return EXIT_OK if ok else EXIT_UNSETTLED
 
 
+def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | None) -> int:
+    """The page and, while it is open, the supervisor in the same process (SPEC §9)."""
+    import threading
+    import webbrowser
+
+    from .adapters.store import RepoList
+    from .adapters.web import make_server
+    from .application import demo
+    from .application.ui import UiService
+
+    halt = threading.Event()
+    holder: dict[str, Supervisor] = {}
+    names: list[str] = []
+    names_at = 0.0
+
+    def known_browsers() -> list[str]:
+        nonlocal names, names_at
+        if time.time() - names_at > 15:
+            try:
+                names = browsers(args.bridge_port)
+            except OSError:
+                names = []
+            names_at = time.time()
+        return names
+
+    def info() -> dict[str, object]:
+        found = known_browsers()
+        if "s" in holder:
+            what = f"supervising, {args.parallel} at once"
+        else:
+            what = f"tasks are worked by another webaiagent (pid {lock.holder()})"
+        banner = "" if found else f"The aishell bridge on port {args.bridge_port} does not answer."
+        return {"supervisor": what, "browsers": found, "banner": banner}
+
+    def post(change: Callable[[], None]) -> None:
+        sup = holder.get("s")
+        if sup is not None:
+            sup.post(change)
+        else:
+            change()
+
+    def supervise() -> None:
+        while not halt.is_set():
+            if not lock.acquire():
+                halt.wait(10)
+                continue
+            chat_for = _chats(args.bridge_port)
+            sup = Supervisor(store, chat_for, GhCli(), RealClock(), parallel=args.parallel)
+            holder["s"] = sup
+            try:
+                sup.run(watch=True)
+            finally:
+                holder.pop("s", None)
+                lock.release()
+
+    if args.demo:
+        service = demo.service(time.time)
+    else:
+        gh = GhCli()
+        service = UiService(
+            store, RepoList(root), gh, TaskFactory(gh, time.time), post, time.time, info
+        )
+        threading.Thread(target=supervise, name="supervisor", daemon=True).start()
+    try:
+        server = make_server(service, args.port)
+    except OSError as e:
+        print(f"cannot serve on 127.0.0.1:{args.port}: {e}", file=sys.stderr)
+        return EXIT_USAGE
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"WebAiAgent on {url}  (Ctrl+C stops it; unsettled tasks go on with `resume`)")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("stopping")
+    finally:
+        halt.set()
+        sup = holder.get("s")
+        if sup is not None:
+            sup.post(sup.stop)
+        server.server_close()
+    return EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     root = args.state_dir
@@ -230,36 +313,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     match args.command:
         case "doctor":
             return doctor(args.port)
+        case "ui":
+            return _ui(args, store, lock, root)
         case "status":
             tasks = [store.load(args.task)] if args.task else list(store.all())
             _print(tasks)
             return EXIT_OK
         case "cancel":
-            t = store.load(args.task)
-            store.save(t.moved(TaskState.FAILED, "cancelled", time.time()))
+            control.cancel(store, args.task, time.time())
             return EXIT_OK
         case "answer":
-            t = store.load(args.task)
-            if t.state is not TaskState.NEEDS_INPUT:
-                print(f"{t.id} does not wait for an answer ({t.state.value})", file=sys.stderr)
+            try:
+                control.answer(store, args.task, args.text)
+            except ValueError as e:
+                print(e, file=sys.stderr)
                 return EXIT_USAGE
-            # The owner stepping in is a fresh start: recoveries and backoff begin anew.
-            store.save(
-                replace(t, pending_answer=args.text, recoveries=0, backoff=0.0, backoff_until=None)
-            )
             args.parallel, args.port = 3, getattr(args, "port", 8765)
-            return _supervise(store, lock, args, {t.id})
+            return _supervise(store, lock, args, {args.task})
         case "resume":
             ids = set(args.tasks) or {t.id for t in store.all() if not t.state.settled}
-            for t in store.all():
-                if t.id in ids and t.state is TaskState.PAUSED:
-                    store.save(
-                        replace(
-                            t.moved(t.paused_from or TaskState.WORKING, "resumed", time.time()),
-                            paused_from=None,
-                            paused_until=None,
-                        )
-                    )
+            for task_id in ids:
+                control.resume(store, task_id, time.time())
             return _supervise(store, lock, args, ids, watch=args.watch)
         case "run" | "issues":
             gh = GhCli()
@@ -268,8 +342,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tasks = _tasks_for_run(gh, args, browser)
             else:
                 repo = parse_repo(args.repo)
+                make, options = TaskFactory(gh, time.time), _options(args, browser)
                 tasks = [
-                    _new_task(gh, args, repo, browser, issue=n, issue_title=title)
+                    make.for_issue(repo, n, options, title)
                     for n, title in gh.open_issues(repo, args.label, args.limit)
                 ]
                 if not tasks:
