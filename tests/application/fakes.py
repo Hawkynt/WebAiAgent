@@ -233,6 +233,16 @@ class FakeGitHub:
         self.found: str | None = None  # S4.5
         self.away = 0  # S5.8: this many calls fail as if GitHub were unreachable
         self.now: dict[tuple[str, int], IssueNow] = {}  # S3.5b; open, no news by default
+        self.labelled: dict[tuple[str, str], list[tuple[int, str]]] = {}  # S3.7
+        self.etags_sent: list[str | None] = []
+
+    def labelled_issues(
+        self, repo: str, label: str, etag: str | None
+    ) -> tuple[list[tuple[int, str]] | None, str | None]:
+        self.etags_sent.append(etag)
+        issues = list(self.labelled.get((repo, label), []))
+        now = f"etag-{len(issues)}"
+        return (None, etag) if etag == now else (issues, now)
 
     def issue_now(self, repo: str, number: int) -> IssueNow:
         return self.now.get((repo, number), IssueNow(open=True))
@@ -317,3 +327,9 @@ class MemorySettings:
 
     def save_schedule(self, schedule) -> None:  # type: ignore[no-untyped-def]
         self.saved = schedule
+
+    def watches(self) -> dict:  # type: ignore[type-arg]
+        return dict(getattr(self, "_watches", {}))
+
+    def save_watches(self, watches) -> None:  # type: ignore[no-untyped-def]
+        self._watches = dict(watches)

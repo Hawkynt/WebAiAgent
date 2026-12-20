@@ -190,3 +190,11 @@ def test_s7_3_allowed_terms_survive_json_and_old_tasks_default_to_no_exceptions(
     assert Task.from_dict(saved).allowed_terms == ()
     default_args = parser().parse_args(["run", "octo/widgets#12"])
     assert _tasks_for_run(FakeGitHub(), default_args, None)[0].allowed_terms == ()
+
+
+def test_watch_takes_repositories_a_label_and_the_run_options_S3_7() -> None:
+    args = parse_args(
+        ["watch", "octo/widgets", "octo/other", "--label", "web-ai", "--model", "GPT-6.2"]
+    )
+    assert args.command == "watch" and args.repos == ["octo/widgets", "octo/other"]
+    assert args.label == "web-ai" and args.interval == 120 and args.model == "GPT-6.2"

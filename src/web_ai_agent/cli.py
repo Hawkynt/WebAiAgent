@@ -21,6 +21,7 @@ from .adapters.store import FileStore, Lock, Settings, TranscriptStore
 from .application import control
 from .application.supervisor import Supervisor
 from .application.tasks import TaskFactory, WorkOptions
+from .application.watcher import Watcher, watch_loop, watches_from
 from .domain.task import Task, TaskState, parse_issue, parse_repo
 from .ports import Chat, GitHub
 
@@ -88,7 +89,18 @@ def _page_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ui", action="store_true", help="supervise without the page")
 
 
-COMMANDS = ("run", "issues", "status", "answer", "resume", "cancel", "retry", "ui", "doctor")
+COMMANDS = (
+    "run",
+    "issues",
+    "watch",
+    "status",
+    "answer",
+    "resume",
+    "cancel",
+    "retry",
+    "ui",
+    "doctor",
+)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -131,6 +143,15 @@ def parser() -> argparse.ArgumentParser:
     issues.add_argument("--limit", type=int, default=5, help="at most this many (default 5)")
     _task_options(issues)
     _page_options(issues)
+
+    watch = sub.add_parser("watch", help="work labelled issues as they appear (S3.7)")
+    watch.add_argument("repos", nargs="+", metavar="owner/repo")
+    watch.add_argument("--label", required=True, help="the label that hands an issue over")
+    watch.add_argument(
+        "--interval", type=float, default=120, help="seconds between looks (default 120)"
+    )
+    _task_options(watch)
+    _page_options(watch)
 
     status = sub.add_parser("status", help="show the tasks")
     status.add_argument("task", nargs="?")
@@ -236,7 +257,12 @@ def _chats(port: int) -> Callable[[Task], Chat]:
 
 
 def _supervise(
-    store: FileStore, lock: Lock, args: argparse.Namespace, ids: set[str], watch: bool = False
+    store: FileStore,
+    lock: Lock,
+    args: argparse.Namespace,
+    ids: set[str],
+    watch: bool = False,
+    watching: dict[str, tuple[str, WorkOptions]] | None = None,
 ) -> int:
     if not lock.acquire():
         print(f"a supervisor is already running (pid {lock.holder()}); it takes the tasks over")
@@ -262,12 +288,24 @@ def _supervise(
             sup.set_parallel,
             sup.discard,
         )
+    halt = threading.Event()
+    if watching:  # S3.7
+        gh = GhCli()
+        watcher = Watcher(gh, store, TaskFactory(gh, time.time))
+        threading.Thread(
+            target=watch_loop,
+            args=(watcher, lambda: watching, sup.post, halt),
+            kwargs={"interval": args.interval},
+            name="watch",
+            daemon=True,
+        ).start()
     try:
         sup.run(watch=watch)
     except KeyboardInterrupt:
         print("stopped; `webaiagent resume` goes on")
         return EXIT_UNSETTLED
     finally:
+        halt.set()
         lock.release()
         if server is not None:
             server.shutdown()
@@ -500,6 +538,13 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
             on_remove=remove,
         )
         threading.Thread(target=supervise, name="supervisor", daemon=True).start()
+        settings = Settings(root)  # S3.7: the page's watches, read on every look
+        threading.Thread(
+            target=watch_loop,
+            args=(Watcher(gh, store, TaskFactory(gh, time.time)),
+                  lambda: watches_from(settings.watches()), post, halt),
+            name="watch", daemon=True,
+        ).start()  # fmt: skip
     try:
         server = make_server(service, args.port)
     except OSError as e:
@@ -569,6 +614,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return EXIT_USAGE
             args.parallel, args.port = 3, getattr(args, "port", 8765)
             return _supervise(store, lock, args, {args.task})
+        case "watch":
+            options = _options(args, _browser(args))
+            watching = {parse_repo(r): (args.label, options) for r in args.repos}
+            ids = {t.id for t in store.all() if not t.state.settled}
+            return _supervise(store, lock, args, ids, watch=True, watching=watching)
         case "resume":
             ids = set(args.tasks) or {t.id for t in store.all() if not t.state.settled}
             for task_id in ids:

@@ -246,3 +246,43 @@ def test_an_issue_now_is_its_state_comment_times_and_the_open_prs_naming_it_S3_5
     now = GhCli(gh).issue_now("octo/widgets", 12)
     assert now.open and now.prs == ("u1", "u2")
     assert now.comments_since("2026-12-17T00:00:00Z") == 1
+
+
+# S3.7: `gh api -i` prints the status line and headers, a blank line, then the body.
+LABELLED_200 = (
+    'HTTP/2.0 200 OK\r\nEtag: W/"abc"\r\nX-Ratelimit-Remaining: 4881\r\n\r\n'
+    + json.dumps(
+        [
+            {"number": 5, "title": "Dark theme"},
+            {"number": 7, "title": "+ a pull request", "pull_request": {"url": "x"}},
+            {"number": 4, "title": "Sort by weight"},
+        ]
+    )
+)
+
+
+def test_labelled_issues_are_read_with_their_etag_and_pull_requests_left_out_S3_7() -> None:
+    calls: list[Sequence[str]] = []
+
+    def run(args: Sequence[str]) -> str:
+        calls.append(args)
+        return LABELLED_200
+
+    issues, etag = GhCli(run).labelled_issues("octo/widgets", "web ai", None)
+    assert issues == [(4, "Sort by weight"), (5, "Dark theme")]
+    assert etag == 'W/"abc"'
+    assert "repos/octo/widgets/issues?state=open&labels=web%20ai&per_page=100" in calls[0]
+    assert not any("If-None-Match" in a for a in calls[0])
+
+
+def test_an_unchanged_label_answers_304_and_nothing_S3_7() -> None:
+    calls: list[Sequence[str]] = []
+
+    def run(args: Sequence[str]) -> str:
+        calls.append(args)
+        raise_for("api", 1, "gh: HTTP 304")
+        return ""
+
+    issues, etag = GhCli(run).labelled_issues("octo/widgets", "web-ai", 'W/"abc"')
+    assert issues is None and etag == 'W/"abc"'
+    assert 'If-None-Match: W/"abc"' in calls[0]
