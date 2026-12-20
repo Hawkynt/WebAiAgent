@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from ..domain.localtest import failure
 from ..domain.prompt import (
     answer_message,
     explain_message,
@@ -29,6 +30,7 @@ from ..ports import (
     GitHub,
     GitHubError,
     GitHubUnreachable,
+    LocalTests,
     NoBrowserChosen,
     Store,
     TabMissing,
@@ -64,7 +66,9 @@ class Supervisor:
         transcripts: Transcripts | None = None,
         vary: Callable[[], int] | None = None,
         schedule: Callable[[], Schedule] | None = None,
+        local: LocalTests | None = None,
     ) -> None:
+        self.local = local  # S7.4: only tasks that ask for local tests use it
         self.schedule = schedule or Schedule  # U5b: read every tick
         self.vary = vary or (lambda: random.randrange(1 << 16))  # S4: a follow-up's wording
         self.transcripts = transcripts or _NoTranscripts()
@@ -518,6 +522,16 @@ class Supervisor:
         if facts.state == "MERGED":
             return t.moved(TaskState.DONE, "merged", now)
         result = review(facts, t)
+        if t.local_tests and self.local is not None and facts.commits and not result.blocking:
+            sha = facts.commits[-1].sha  # S7.4: the head commit, tested once
+            run = self.local.result(t.id, sha)
+            if run is None:
+                self.local.start(t.id, facts.head_repo, facts.head_branch, sha, t.test_command)
+                return replace(t, backoff_until=now + self.limits.review_poll)
+            if run.skipped:
+                result = replace(result, notes=(*result.notes, f"local tests: {run.skipped}"))
+            elif (found := failure(run)) is not None:
+                result = replace(result, blocking=(*result.blocking, found))
         t = replace(
             t,
             findings=result.blocking,

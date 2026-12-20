@@ -333,3 +333,23 @@ class MemorySettings:
 
     def save_watches(self, watches) -> None:  # type: ignore[no-untyped-def]
         self._watches = dict(watches)
+
+
+class FakeLocalTests:
+    """S7.4: a scripted local test runner; each head sha is running for `ticks` looks, then
+    answers what `outcome(sha)` says."""
+
+    def __init__(self, outcome, ticks: int = 1) -> None:  # type: ignore[no-untyped-def]
+        self.outcome, self.ticks = outcome, ticks
+        self.started: list[tuple[str, str, str, str, str | None]] = []
+        self.looks: dict[tuple[str, str], int] = {}
+
+    def start(self, key: str, repo: str, branch: str, sha: str, command: str | None) -> None:
+        if not any(s[0] == key and s[3] == sha for s in self.started):
+            self.started.append((key, repo, branch, sha, command))
+
+    def result(self, key: str, sha: str):  # type: ignore[no-untyped-def]
+        if not any(s[0] == key and s[3] == sha for s in self.started):
+            return None
+        n = self.looks[(key, sha)] = self.looks.get((key, sha), 0) + 1
+        return self.outcome(sha) if n > self.ticks else None

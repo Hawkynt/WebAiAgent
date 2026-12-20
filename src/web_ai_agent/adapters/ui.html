@@ -358,6 +358,8 @@
         &nbsp;<label title="Mark the pull request ready once its review is clean"><input type="checkbox" id="opt-ready"> mark ready</label></div>
       <label>Tabs</label>
       <div><label title="Close a chat's tab while ChatGPT answers and look again every few minutes; ChatGPT keeps answering without it"><input type="checkbox" id="opt-park"> close tabs while it works</label></div>
+      <label>Tests</label>
+      <div><label title="Clone each pull request here and run the test command its repository documents (AGENTS.md, CONTRIBUTING.md or README.md); failures go back into the chat. This runs the pull request's code on this machine."><input type="checkbox" id="opt-local"> run the tests here</label></div>
     </div></details>
     <button class="primary" id="work" disabled>▶ Work</button>
   </section>
@@ -802,13 +804,14 @@ $("clear-basket").addEventListener("click", () => { basket = []; saveBasket(); r
 // U10: the folded options open by themselves when one of them is set.
 function openMoreOptions() {
   if ($("opt-project").value.trim() || $("opt-cleanup").value !== "keep" || $("opt-fork").checked
-      || $("opt-ready").checked || $("opt-park").checked) $("more-opts").open = true;
+      || $("opt-ready").checked || $("opt-park").checked || $("opt-local").checked) $("more-opts").open = true;
 }
 function basketOptions() {
   return {
     browser: $("opt-browser").value, model: $("opt-model").value, thinking: $("opt-thinking").value,
     fork: $("opt-fork").checked, ready: $("opt-ready").checked,
     project: $("opt-project").value.trim(), cleanup: $("opt-cleanup").value, park: $("opt-park").checked,
+    local_tests: $("opt-local").checked,
   };
 }
 $("work").addEventListener("click", async () => {
@@ -866,6 +869,7 @@ combo($("opt-project"), projectChoices, (typed, choices) => {
   $("opt-project").value = o.project || "";
   $("opt-cleanup").value = o.cleanup || "keep";
   $("opt-park").checked = !!o.park;
+  $("opt-local").checked = !!o.local_tests;
   openMoreOptions();
 })();
 $("opt-browser").addEventListener("change", () => localStorage.setItem("browser", $("opt-browser").value));
