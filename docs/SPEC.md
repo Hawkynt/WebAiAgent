@@ -308,7 +308,9 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   on the local clock); a new chat then offers only the `Instant` thinking level, so a task that
   asks for another level and is offered nothing but `Instant` counts as `rate-limited` too, until
   the time the picker's menu names ("You're out of usage until 12:37 PM."; every model but the
-  selected one is then `data-disabled`), else for 30 min.
+  selected one is then `data-disabled`), else for 30 min. The notice ChatGPT shows when it switches
+  to a bigger model ("Advanced models help ChatGPT do more for you, but you may reach your usage
+  limits sooner.", 2026-12-21) is no limit.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
   reloaded; this counts as a recovery (S5.7). **Given** the recoveries are used up and the page still
   shows no composer, **then** the task is not failed at once: it waits `ratePauseMinutes` (30) and
@@ -535,7 +537,7 @@ Seen on claude.ai 2026-12-20 (German interface).
 | composer | `[data-testid="chat-input"]` (tiptap ProseMirror; `type` with `clear` works in the front) |
 | send | `[data-testid="chat-input-send"]` |
 | rows | `[data-testid="transcript-row"][data-index=<k>]`, counted from 0; the newest answer is the one in the highest row (`[data-last-message=true]` comes seconds late, 2026-12-20) |
-| answer | `[data-testid="assistant-message"]`, `data-is-streaming=true` while it answers; its text is that of `[data-reply-words]` |
+| answer | `[data-testid="assistant-message"]`, `data-is-streaming=true` while it answers; its text is the whole element's: the prose comes in several `[data-reply-words]` parts around its code blocks |
 | prompt | `[data-testid="user-message"]` |
 | retry | `[data-testid="action-bar-retry"]` |
 | conversation | `[data-testid="transcript-list"]` |
@@ -733,16 +735,21 @@ inlined (and the issues of `?repo=`), so it renders without waiting.
   a number field (1–50). **Given** the owner raises it, **then** queued tasks start on the
   supervisor's next tick; **given** they lower it, **then** no task is stopped: running tasks finish
   and queued ones wait until fewer than the new number run. The number holds until the process ends.
-- **U5b Schedule.** The header has a **schedule**: a daily window, from and to (local time, picked on
-  a 24-hour clock face: an outer ring of the hours 00–23 and an inner ring of the minutes 00–55 in
-  steps of 5; the clicks go from-hour, from-minute, to-hour, to-minute, and the window is a coloured
-  arc on the dial, minutes included; a click on *from* or *to* below the dial picks that one again; *to* before *from* runs across
-  midnight and belongs to the day it starts on), and a checkbox
-  per weekday. **Given** the time is outside it, **then** no queued task starts ("waiting for the
-  schedule" in the header); tasks already running go on until they settle, and a pause that ends
-  outside it still resumes its task. From = to means all day; every day checked and all day is
-  always. It is kept in `<state dir>/settings.json` and read by the supervisor on every tick, so a
-  change applies at once and survives a restart.
+- **U5b Schedule.** The header has a **schedule**: a week of half-hour blocks (local time), each one
+  green (queued tasks may start) or red (they wait). The dialog shows it as a grid, one row per day
+  Monday to Sunday and one column per half hour, with the hours above it and the current block
+  outlined. A click on a block turns it the other colour; pressing and dragging paints every block it
+  passes with the colour the first block took; a click on a day paints its whole row and a click on an
+  hour paints that hour's two blocks on every day, each turning to green unless all of them were
+  green already. *All green* and *All red* fill the grid. **Given** the time falls in a red block,
+  **then** no queued task starts ("waiting for the schedule" in the header); tasks already running go
+  on until they settle, and a pause that ends in a red block still resumes its task. All green is
+  always. The header names the green times, days with the same blocks joined ("Mon-Fri 00:00-06:00,
+  22:00-24:00 · Sun 22:00-24:00"). It is kept in `<state dir>/settings.json` as `week`, seven strings
+  of 48 `1` (green) or `0` (red), and read by the supervisor on every tick, so a change applies at once
+  and survives a restart. An older schedule kept as a daily window with weekdays (`start`, `end`,
+  `days`; a window across midnight belonging to the day it starts) is read as the blocks it covered,
+  times rounded down to the half hour.
 - **U9 Dashboard.** Above everything, the page shows at a glance how the work goes:
   - a **pipeline** of the stages a task passes, `queued` → `starting` (`opening`, `prompting`) →
     `working` → `reviewing` → `done`, each with its count, and beside it what has left the stream:

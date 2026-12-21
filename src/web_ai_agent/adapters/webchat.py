@@ -199,8 +199,7 @@ class WebChat:
                 if text:
                     entries.append(Entry(Role.PROMPT, (Block(Kind.TEXT, text),)))
             else:
-                text = self._text(tab, f"{sel} {self._sel('answer_text')}", say).strip()
-                blocks = [Block(Kind.TEXT, text or self._text(tab, sel, say).strip())]
+                blocks = [Block(Kind.TEXT, self._text(tab, sel, say).strip())]
                 for to_pre in _all(node, lambda n: n.get("tag") == "pre"):  # S3.8: a patch
                     code = self._text(tab, _path(sel, to_pre), say)
                     if code.strip():

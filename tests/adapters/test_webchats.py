@@ -81,7 +81,7 @@ def test_a_finished_claude_answer_is_the_one_in_the_highest_row_S6_8() -> None:
             row(3, "assistant-message", "k-1-hub"),
         ],
     }
-    where = s["row"].format(k=3) + " " + s["answer_text"]
+    where = s["row"].format(k=3) + " " + s["answer"]
     chat, _ = claude(
         {
             ("outline", s["rows"]): {"value": rows},
@@ -135,7 +135,7 @@ def test_the_transcript_keeps_prompts_answers_and_code_in_page_order_S3_3d() -> 
         {
             ("outline", "main"): {"value": tree},
             ("text", user): {"value": "Please fix #4"},
-            ("text", f"{answer} [data-reply-words]"): {"value": "Here is the patch."},
+            ("text", answer): {"value": "Here is the patch."},
             ("text", f"{answer} > :nth-child(1) > :nth-child(1)"): {"value": "diff --git a b"},
         }
     )

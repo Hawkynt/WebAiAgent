@@ -147,6 +147,15 @@ def test_a_retry_control_in_the_last_turn_is_offered() -> None:
     assert o.can_retry
 
 
+def test_a_notice_that_mentions_usage_limits_is_no_limit_S5_10() -> None:
+    text = (
+        "Status: working\nSwitched to 6.2 Sol High for a more complex task\nSettings\n"
+        "Advanced models help ChatGPT do more for you, but you may reach your usage limits sooner."
+    )
+    script = page(turn=TURN_PENDING, final=None, text=text)
+    assert ChatGpt(script).observe(9, "s").look is not Look.RATE_LIMITED
+
+
 def test_a_usage_limit_is_rate_limited() -> None:
     text = "You've reached your usage limit for GPT. Try again later."
     script = page(turn=TURN_PENDING, final=None, text=text)

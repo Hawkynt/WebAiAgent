@@ -628,8 +628,8 @@ def test_outside_the_schedule_no_queued_task_starts_U5b() -> None:
     chat = FakeChat(always_pr)
     sup, store, clock = make(chat, None, 3, task(12))
     hour = datetime.fromtimestamp(clock.now()).hour
-    sup.schedule = lambda: Schedule(  # a one-hour window that is not now
-        start=f"{(hour + 2) % 24:02d}:00", end=f"{(hour + 3) % 24:02d}:00"
+    sup.schedule = lambda: Schedule.window(  # a one-hour window that is not now
+        f"{(hour + 2) % 24:02d}:00", f"{(hour + 3) % 24:02d}:00", range(7)
     )
     sup.tick()
     assert store.load("t000012").state is TaskState.QUEUED
