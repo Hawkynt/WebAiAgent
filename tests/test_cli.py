@@ -227,3 +227,14 @@ def test_stats_prints_each_model_from_the_ledger_U12(tmp_path, capsys) -> None: 
     assert row["model"] == "chatgpt · GPT-6.2 · high" and row["success"] == 100
     assert main(["--state-dir", str(tmp_path), "stats"]) == 0
     assert "GPT-6.2" in capsys.readouterr().out
+
+
+def test_given_version_flag_when_main_runs_then_package_version_is_printed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from web_ai_agent import __version__
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--version"])
+    assert exited.value.code == 0
+    assert __version__ in capsys.readouterr().out
