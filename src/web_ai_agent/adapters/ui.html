@@ -133,6 +133,16 @@
   .small { font-size: 12px; }
   #issue-count { margin-top: 6px; text-align: right; }
   dialog.wide { width: min(1000px, 95vw); max-height: 90vh; }
+  .week { display: grid; grid-template-columns: 40px repeat(48, 1fr); gap: 1px; user-select: none; font-size: 11px; }
+  .week .hr { grid-column: span 2; text-align: left; color: var(--muted, gray); cursor: pointer; padding-left: 1px; }
+  .week .hr:hover, .week .dy:hover { color: var(--fg, inherit); text-decoration: underline; }
+  .week .dy { cursor: pointer; font-weight: 600; align-self: center; }
+  .week .b { height: 22px; cursor: pointer; border-radius: 2px; background: #cf222e; opacity: .75; }
+  .week .b.on { background: #2da44e; }
+  .week .b.h { margin-left: 2px; }
+  .week .b.now { outline: 2px solid var(--fg, #000); outline-offset: -1px; opacity: 1; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; }
+  .sw.green { background: #2da44e; } .sw.red { background: #cf222e; }
   .talk { display: grid; gap: 10px; overflow: auto; max-height: 72vh; padding-right: 4px; }
   .talk .entry { border-radius: 10px; padding: 8px 12px; border: 1px solid var(--line); }
   .talk .who { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
@@ -265,25 +275,22 @@
   <span class="sub live" id="live"><i></i><span id="supervisor"></span></span>
   <label class="sub" id="parallel-box" hidden title="How many tasks run at once. More starts queued tasks at once; fewer lets the running ones finish.">
     at once <input type="number" id="parallel" min="1" max="50" style="width:4em"></label>
-  <span class="sub" id="schedule-box" hidden title="When queued tasks may start (local time). To before from runs across midnight and belongs to the day it starts on; from = to is all day. Running tasks always finish.">
+  <span class="sub" id="schedule-box" hidden title="When queued tasks may start (local time): the green half hours of the week. Running tasks always finish.">
     🕘 <span id="schedule-text"></span>
     <button type="button" id="schedule-edit" style="width:auto;padding:2px 8px">edit</button></span>
   </div>
 </header>
 <div class="banner" id="banner" hidden></div>
-<dialog id="schedule-dialog">
-  <form method="dialog" style="display:grid;gap:10px;min-width:320px">
+<dialog id="schedule-dialog" class="wide">
+  <form method="dialog" style="display:grid;gap:10px">
     <h3 style="margin:0">When may queued tasks start?</h3>
-    <div id="sch-clock" style="position:relative;width:240px;height:240px;justify-self:center">
-      <svg id="sch-dial" viewBox="-110 -110 220 220" width="240" height="240" style="position:absolute;inset:0"></svg>
-      <div id="sch-hours"></div></div>
-    <div class="row" style="justify-content:center;gap:16px">
-      <button type="button" id="sch-from" style="width:auto">from <b id="sch-start-t">00:00</b></button>
-      <button type="button" id="sch-to" style="width:auto">to <b id="sch-end-t">00:00</b></button></div>
-    <div class="muted small" id="sch-hint" style="text-align:center"></div>
-    <div class="row" id="sch-days"></div>
-    <div class="muted small">From = to: all day. Running tasks always finish; a usage pause that ends outside the window still resumes its task.</div>
-    <div class="row"><button value="always" type="submit">Always</button><span class="grow"></span>
+    <div class="muted small"><span class="sw green"></span> green: may start &nbsp; <span class="sw red"></span> red: waits &nbsp;·&nbsp;
+      click a half hour to switch it, drag to paint, click a day or an hour for the whole row or column.</div>
+    <div id="sch-grid" class="week"></div>
+    <div class="muted small" id="sch-sum"></div>
+    <div class="muted small">Running tasks always finish; a usage pause that ends in a red block still resumes its task.</div>
+    <div class="row"><button type="button" id="sch-all">All green</button><button type="button" id="sch-none">All red</button>
+      <span class="grow"></span>
       <button value="cancel" type="submit">Cancel</button><button value="save" class="primary" type="submit">Save</button></div>
   </form>
 </dialog>
@@ -1337,85 +1344,59 @@ async function act(t, action) {
 }
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-// U5b: a 24-hour clock face: outer ring hours, inner ring minutes; clicks go from-hour, from-minute,
-// to-hour, to-minute; the window is a coloured arc.
-const dial = { start: 0, end: 0, step: 0 };  // minutes of the day; step 0..3
-const STEPS = ["from: the hour", "from: the minute", "to: the hour", "to: the minute"];
-const SVG = "http://www.w3.org/2000/svg";
+// U5b: a week of half-hour blocks, green (may start) or red (waits); click switches, drag paints.
 const pad = (n) => String(n).padStart(2, "0");
-const toText = (m) => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
-const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-function svg(tag, attrs, text) {
-  const n = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-  if (text !== undefined) n.textContent = text;
-  return n;
-}
-function pick(value) {
-  const key = dial.step < 2 ? "start" : "end";
-  dial[key] = dial.step % 2 === 0 ? value * 60 + (dial[key] % 60) : Math.floor(dial[key] / 60) * 60 + value;
-  dial.step = (dial.step + 1) % 4;
-  drawDial();
-}
-function drawDial() {
-  const ang = (m) => (m / 1440) * 2 * Math.PI - Math.PI / 2;
-  const pt = (r, a) => (r * Math.cos(a)).toFixed(2) + " " + (r * Math.sin(a)).toFixed(2);
-  const [r0, r1] = [70, 104];
-  const parts = [svg("circle", { r: 104, fill: "var(--card, #fff)", stroke: "var(--line, #ccc)" }),
-                 svg("circle", { r: 62, fill: "none", stroke: "var(--line, #ccc)", "stroke-dasharray": "2 3" })];
-  if (dial.start === dial.end) {
-    parts.push(svg("circle", { r: (r0 + r1) / 2, fill: "none", stroke: "#2da44e", "stroke-width": r1 - r0, opacity: "0.55" }));
-  } else {
-    const span = (dial.end - dial.start + 1440) % 1440, big = span > 720 ? 1 : 0;
-    const a0 = ang(dial.start), a1 = ang(dial.end);
-    parts.push(svg("path", { fill: "#2da44e", opacity: "0.55",
-      d: `M ${pt(r0, a0)} L ${pt(r1, a0)} A ${r1} ${r1} 0 ${big} 1 ${pt(r1, a1)} L ${pt(r0, a1)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)} Z` }));
-  }
-  for (const [m, colour] of [[dial.start, "#0a7d26"], [dial.end, "#b3261e"]])
-    parts.push(svg("line", { x1: pt(r0 - 4, ang(m)).split(" ")[0], y1: pt(r0 - 4, ang(m)).split(" ")[1],
-      x2: pt(r1, ang(m)).split(" ")[0], y2: pt(r1, ang(m)).split(" ")[1], stroke: colour, "stroke-width": "3" }));
-  parts.push(svg("text", { y: "-2", "text-anchor": "middle", "font-size": "12", "font-weight": "700" },
-    dial.start === dial.end ? "all day" : toText(dial.start) + "–" + toText(dial.end)));
-  parts.push(svg("text", { y: "13", "text-anchor": "middle", "font-size": "9", fill: "gray" }, "click " + STEPS[dial.step]));
-  $("sch-dial").replaceChildren(...parts);
-  const hourStep = dial.step % 2 === 0, key = dial.step < 2 ? "start" : "end";
-  const current = hourStep ? Math.floor(dial[key] / 60) : dial[key] % 60;
-  const buttons = [];
-  const place = (r, a, w) => `position:absolute;left:${(120 + r * Math.cos(a) - w / 2).toFixed(1)}px;top:${(120 + r * Math.sin(a) - 10).toFixed(1)}px;`;
-  const look = (on, active) => `width:${active ? 26 : 22}px;height:20px;padding:0;border:0;border-radius:10px;cursor:pointer;`
-    + `font-size:${active ? 11 : 10}px;background:${on ? "#1f6feb" : "transparent"};color:${on ? "#fff" : "inherit"};`
-    + (active ? "" : "opacity:.45;");
+const blockText = (k) => pad(Math.floor(k / 2)) + ":" + (k % 2 ? "30" : "00");
+let week = [];  // 7 arrays of 48 booleans
+let painting = null;  // the colour a drag paints, or null
+function drawWeek() {
+  const now = new Date(), today = (now.getDay() + 6) % 7, nowK = now.getHours() * 2 + (now.getMinutes() >= 30 ? 1 : 0);
+  const cells = [el("span", {})];
   for (let h = 0; h < 24; h++)
-    buttons.push(el("button", { type: "button", "data-hour": String(h), title: STEPS[dial.step] + " " + pad(h),
-      style: place(87, ang(h * 60 + 30), hourStep ? 26 : 22) + look(hourStep && h === current, hourStep),
-      onclick: () => { if (dial.step % 2 === 1) dial.step -= 1; pick(h); } }, pad(h)));
-  for (let m = 0; m < 60; m += 5)
-    buttons.push(el("button", { type: "button", "data-minute": String(m), title: STEPS[dial.step] + " " + pad(m),
-      style: place(44, (m / 60) * 2 * Math.PI - Math.PI / 2, !hourStep ? 26 : 22) + look(!hourStep && m === current, !hourStep),
-      onclick: () => { if (dial.step % 2 === 0) dial.step += 1; pick(m); } }, pad(m)));
-  $("sch-hours").replaceChildren(...buttons);
-  $("sch-start-t").textContent = toText(dial.start); $("sch-end-t").textContent = toText(dial.end);
-  $("sch-from").className = dial.step < 2 ? "primary" : ""; $("sch-to").className = dial.step >= 2 ? "primary" : "";
-  $("sch-hint").textContent = dial.start === dial.end ? "from = to: all day"
-    : (dial.start > dial.end ? "across midnight, counted to the day it starts" : "");
+    cells.push(el("span", { class: "hr", title: "switch " + pad(h) + ":00–" + pad(h + 1) + ":00 on every day",
+      onclick: () => paintAll((d, k) => Math.floor(k / 2) === h) }, pad(h)));
+  week.forEach((day, d) => {
+    cells.push(el("span", { class: "dy", title: "switch all of " + DAYS[d], onclick: () => paintAll((dd) => dd === d) }, DAYS[d]));
+    day.forEach((on, k) => {
+      const b = el("span", { class: "b" + (on ? " on" : "") + (k % 2 === 0 && k ? " h" : "") + (d === today && k === nowK ? " now" : ""),
+        title: DAYS[d] + " " + blockText(k) + "–" + (k === 47 ? "24:00" : blockText(k + 1)) + (on ? " · may start" : " · waits") });
+      b.addEventListener("mousedown", (e) => { e.preventDefault(); painting = !week[d][k]; setBlock(d, k, b); });
+      b.addEventListener("mouseover", (e) => { if (painting !== null && e.buttons & 1) setBlock(d, k, b); });
+      cells.push(b);
+    });
+  });
+  $("sch-grid").replaceChildren(...cells);
+  summarise();
 }
-$("sch-from").addEventListener("click", () => { dial.step = 0; drawDial(); });
-$("sch-to").addEventListener("click", () => { dial.step = 2; drawDial(); });
-$("sch-days").replaceChildren(...DAYS.map((d, i) => el("label", {}, el("input", { type: "checkbox", value: String(i) }), " " + d)));
+function setBlock(d, k, b) {
+  week[d][k] = painting;
+  b.classList.toggle("on", painting);
+  summarise();
+}
+function paintAll(match) {
+  let all = true;
+  week.forEach((day, d) => day.forEach((on, k) => { if (match(d, k) && !on) all = false; }));
+  week.forEach((day, d) => day.forEach((_, k) => { if (match(d, k)) day[k] = !all; }));
+  drawWeek();
+}
+function summarise() {
+  const green = week.flat().filter(Boolean).length;
+  $("sch-sum").textContent = green === 336 ? "Always: tasks may start at any time."
+    : green === 0 ? "Never: no queued task starts until you paint some blocks green."
+    : (green / 2) + " of 168 hours a week green.";
+}
+window.addEventListener("mouseup", () => { painting = null; });
+$("sch-all").addEventListener("click", () => { week = week.map((d) => d.map(() => true)); drawWeek(); });
+$("sch-none").addEventListener("click", () => { week = week.map((d) => d.map(() => false)); drawWeek(); });
 $("schedule-edit").addEventListener("click", () => {
-  const s = state.schedule || { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
-  dial.start = toMin(s.start); dial.end = toMin(s.end); dial.step = 0;
-  drawDial();
-  for (const box of $("sch-days").querySelectorAll("input")) box.checked = s.days.includes(+box.value);
+  const w = (state.schedule && state.schedule.week) || Array(7).fill("1".repeat(48));
+  week = w.map((d) => [...d].map((c) => c === "1"));
+  drawWeek();
   $("schedule-dialog").showModal();
 });
 $("schedule-dialog").addEventListener("close", async () => {
-  const how = $("schedule-dialog").returnValue;
-  if (how !== "save" && how !== "always") return;
-  const s = how === "always" ? { start: "00:00", end: "00:00", days: [0, 1, 2, 3, 4, 5, 6] } : {
-    start: toText(dial.start), end: toText(dial.end),
-    days: [...$("sch-days").querySelectorAll("input:checked")].map((b) => +b.value) };
-  try { await api("/api/schedule", s); toast("Schedule saved.", true); refresh(); }
+  if ($("schedule-dialog").returnValue !== "save") return;
+  try { await api("/api/schedule", { week: week.map((d) => d.map((on) => (on ? "1" : "0")).join("")) }); toast("Schedule saved.", true); refresh(); }
   catch (err) { toast(err.message); }
 });
 $("remove-queued").addEventListener("click", async () => {

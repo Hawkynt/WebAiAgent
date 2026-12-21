@@ -278,12 +278,13 @@ def test_the_schedule_is_shown_set_and_checked_U5b() -> None:
 
     ui, _, _ = service()
     ui.settings = MemorySettings()
-    ui.set_schedule({"start": "22:00", "end": "06:00", "days": [0, 1, 2, 3, 4]})
+    week = ["0" * 44 + "1" * 4] * 5 + ["0" * 48] * 2
+    ui.set_schedule({"week": week})
     state = ui.state()
-    assert state["schedule"] == {"start": "22:00", "end": "06:00", "days": [0, 1, 2, 3, 4]}
-    assert state["schedule_text"] == "22:00-06:00 Mon-Fri"
+    assert state["schedule"] == {"week": week}
+    assert state["schedule_text"] == "Mon-Fri 22:00-24:00"
     with pytest.raises(ValueError):
-        ui.set_schedule({"start": "nope", "end": "06:00", "days": []})
+        ui.set_schedule({"week": ["1" * 48] * 3})
 
 
 def test_the_state_carries_the_dashboard_U9() -> None:
