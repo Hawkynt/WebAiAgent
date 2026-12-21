@@ -308,7 +308,9 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   on the local clock); a new chat then offers only the `Instant` thinking level, so a task that
   asks for another level and is offered nothing but `Instant` counts as `rate-limited` too, until
   the time the picker's menu names ("You're out of usage until 12:37 PM."; every model but the
-  selected one is then `data-disabled`), else for 30 min.
+  selected one is then `data-disabled`), else for 30 min. The notice ChatGPT shows when it switches
+  to a bigger model ("Advanced models help ChatGPT do more for you, but you may reach your usage
+  limits sooner.", 2026-12-21) is no limit.
 - **S5.11a Loading.** **Given** `loading` for longer than `sendGraceSeconds`, **then** the tab is
   reloaded; this counts as a recovery (S5.7). **Given** the recoveries are used up and the page still
   shows no composer, **then** the task is not failed at once: it waits `ratePauseMinutes` (30) and

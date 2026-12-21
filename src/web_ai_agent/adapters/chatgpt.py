@@ -82,7 +82,8 @@ _FULL_TEXT = re.compile(  # S5.14, chatgpt.com 2026-12-16
     re.IGNORECASE,
 )
 _LIMIT_TEXT = re.compile(
-    r"you'?ve (hit|reached) (the|your)[^.\n]*limit|usage (cap|limit)|too many requests"
+    # Not a bare "usage limit": the model switch notice says "you may reach your usage limits".
+    r"you'?ve (hit|reached) (the|your)[^.\n]*limit|usage cap|too many requests"
     r"|limit erreicht",
     re.IGNORECASE,
 )
