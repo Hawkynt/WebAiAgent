@@ -44,7 +44,7 @@ def test_the_schedule_survives_a_restart_U5b(tmp_path: Path) -> None:
     from web_ai_agent.domain.schedule import Schedule
 
     assert Settings(tmp_path).schedule() == Schedule()
-    nights = Schedule(start="22:00", end="06:00", days=frozenset({0, 1}))
+    nights = Schedule.window("22:00", "06:00", [0, 1])
     Settings(tmp_path).save_schedule(nights)
     assert Settings(tmp_path).schedule() == nights
 

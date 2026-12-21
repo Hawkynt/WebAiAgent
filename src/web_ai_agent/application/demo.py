@@ -111,7 +111,7 @@ class _Transcripts:
 
 class _Settings:
     def __init__(self) -> None:
-        self.saved = Schedule(start="22:00", end="06:00", days=frozenset(range(5)))
+        self.saved = Schedule.window("22:00", "06:00", range(5))
         self._watches: dict[str, Any] = {"octo/widgets": {"label": "web-ai", "options": {}}}
 
     def schedule(self) -> Schedule:
