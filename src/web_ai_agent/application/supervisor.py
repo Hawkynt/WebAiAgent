@@ -146,7 +146,7 @@ class Supervisor:
         return [t for t in self.store.all() if self.only is None or t.id in self.only]
 
     @staticmethod
-    def _alive(t: Task) -> bool:
+    def alive(t: Task) -> bool:
         """Keeps `run` going (S5.3): queued, running, waiting for a pending answer to be sent,
         or paused with a time to resume."""
         return (
@@ -156,13 +156,18 @@ class Supervisor:
             or (t.state is TaskState.PAUSED and t.paused_until is not None)
         )
 
-    def run(self, only: set[str] | None = None, watch: bool = False) -> list[Task]:
+    def run(
+        self, only: set[str] | None = None, watch: bool = False, until: set[str] | None = None
+    ) -> list[Task]:
+        """Tick until nothing goes on by itself; with `until`, until none of those tasks does,
+        whatever the others do (S8.2)."""
         self.only = only
         self.stopping = False
         while True:
             self.tick()
             tasks = self._tasks()
-            if self.stopping or (not watch and not any(self._alive(t) for t in tasks)):
+            mine = [t for t in tasks if until is None or t.id in until]
+            if self.stopping or (not watch and not any(self.alive(t) for t in mine)):
                 return tasks
             self.nap()
 

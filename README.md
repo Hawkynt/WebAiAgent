@@ -189,8 +189,10 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
   cleanup yet.
 - [x] **F6 Watch mode** — `webaiagent watch owner/repo --label L`, or 👁 beside a repository on the
   page: issues that get the label become tasks; an idle label costs no rate limit (ETag, `304`).
-- [ ] **F7 GitHubIssueWorker worker** — offer a web chat as a worker of
-  [GitHubIssueWorker](https://github.com/Hawkynt/GitHubIssueWorker)'s fleet.
+- [x] **F7 For other programs** — `webaiagent run owner/repo#n --json`: works the issue without the
+  page and prints the result as JSON, so a fleet such as
+  [GitHubIssueWorker](https://github.com/Hawkynt/GitHubIssueWorker)'s can hand issues to a web chat;
+  with `--patch` every commit is signed here. The worker kind on its side is still to come.
 
 ## 🏗️ Architecture
 

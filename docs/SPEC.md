@@ -647,6 +647,27 @@ absent. Successful status commands exit 0. An unknown task id in either output m
 writes a diagnostic to stderr, and leaves stdout empty. Without `--json`, the existing
 human-readable format is unchanged.
 
+**S8.2 — Run for another program.** `webaiagent run … --json` lets a program such as
+GitHubIssueWorker hand an issue to a chat: one task, one session, one result.
+
+- **Given** issues that can be worked, **when** `run --json` ends, **then** stdout holds nothing but
+  one JSON array: the tasks of this call in the order given, each with the fields of S8.1. Progress
+  goes to stderr. No page is served or opened, and nothing is asked on the terminal.
+- It ends as soon as none of **its own** tasks can go on by itself: `done`, `failed`, `needs-input`
+  (the question is in the result; `webaiagent answer <task> <text> --no-ui` goes on with it), or
+  `paused` until the owner acts (signed out, no browser chosen). While it supervises it works the
+  other tasks of the state directory too (S5.3a), but does not wait for them.
+- **Given** another supervisor holds the lock, **then** it leaves the tasks to that one and waits for
+  their results; when that supervisor ends first, it takes over. So several calls at once share one
+  browser and its limits.
+- Exit code 0 when all its tasks are `done`, 1 when not. When no task could be made (a wrong
+  argument, an unknown issue, several browsers and none named), it is 2, the reason is on stderr and
+  stdout is empty. A task the owner removes meanwhile is reported `failed`, "removed".
+- **Who pushes.** WebAiAgent's side always pushes and opens the draft pull request; the calling
+  program takes `pr` from the result and never pushes the chat's work itself. The chat's connector
+  cannot sign, so a caller whose commit gate wants signed commits passes `--patch` (S3.8): every
+  commit is then made and signed on this machine, and nothing unsigned is pushed.
+
 Exit code: 0 when every supervised task is `done`, 1 when any is `failed` or `needs-input`, 2 on a
 usage error.
 
