@@ -374,11 +374,13 @@ class Supervisor:
                     o = chat.observe(t.tab, self._say(t, "look before asking why"))
                     text = explain_message()
                     chat.send(t.tab, text, self._say(t, "ask the chat why it failed"))
-                    return replace(t.sent(text, o.answer_id, now), explain_asked_at=now)
+                    return replace(
+                        t.sent(text, o.answer_id, now, begun=o.begun), explain_asked_at=now
+                    )
                 if now - t.explain_asked_at < self.limits.explain_max:
                     o = chat.observe(t.tab, self._say(t, "wait for the explanation"))
                     new = o.answer_id and o.answer_id != t.answer_at_send
-                    if o.look is not Look.IDLE or not new:
+                    if o.look is not Look.IDLE or not new or o.blank:
                         return t
                     t = replace(t, explanation=o.last_answer.strip() or None)
                 else:
@@ -430,7 +432,7 @@ class Supervisor:
             o = chat.observe(t.tab or 0, self._say(t, "look before writing"))
         assert t.tab is not None
         chat.send(t.tab, text, self._say(t, why))
-        return t.sent(text, o.answer_id, now).moved(TaskState.WORKING, why, now)
+        return t.sent(text, o.answer_id, now, begun=o.begun).moved(TaskState.WORKING, why, now)
 
     def _work(self, t: Task, now: float) -> Task:
         chat = self.chat_for(t)
@@ -461,13 +463,13 @@ class Supervisor:
                         TaskState.OPENING, "message lost in a new chat: starting over", now
                     )
                 chat.send(tab, t.last_message, self._say(t, "send again"))
-                return t.sent(t.last_message, o.answer_id, now, resend=True)
+                return t.sent(t.last_message, o.answer_id, now, resend=True, begun=o.begun)
             case Act.RETRY:
                 if chat.retry(tab, self._say(t, "retry the failed answer")):
-                    return t.sent(t.last_message, o.answer_id, now)
+                    return t.sent(t.last_message, o.answer_id, now, begun=o.begun)
                 nudge = nudge_message(self.vary())
                 chat.send(tab, nudge, self._say(t, "continue after an error"))
-                return t.sent(nudge, o.answer_id, now)
+                return t.sent(nudge, o.answer_id, now, begun=o.begun)
             case Act.NUDGE:
                 found = self._pr_on_github(t)
                 if found:  # S4.5: the chat forgot its status line, GitHub knows
@@ -478,7 +480,7 @@ class Supervisor:
                     )
                 nudge = nudge_message(self.vary())
                 chat.send(tab, nudge, self._say(t, d.reason))
-                return t.sent(nudge, o.answer_id, now)
+                return t.sent(nudge, o.answer_id, now, begun=o.begun)
             case Act.PARK:  # S5.13
                 chat.close(tab, self._say(t, "close the tab while the chat answers"))
                 return replace(t, tab=None, parked_until=d.until, reason=d.reason)

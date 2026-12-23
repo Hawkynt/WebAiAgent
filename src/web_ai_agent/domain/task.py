@@ -111,6 +111,7 @@ class Task:
     last_message: str = ""
     sent_at: float | None = None
     answer_at_send: str = ""
+    begun_at_send: str = ""  # S5.5a
     resent: bool = False
     seen_generating: bool = False
     generating_since: float | None = None
@@ -207,14 +208,17 @@ class Task:
         }
         return replace(fresh, **keep).moved(TaskState.QUEUED, why, now)
 
-    def sent(self, message: str, last_answer: str, now: float, *, resend: bool = False) -> Task:
-        """A message went into the session: the answer to beat (the newest one before it) and the
-        clocks restart."""
+    def sent(
+        self, message: str, last_answer: str, now: float, *, resend: bool = False, begun: str = ""
+    ) -> Task:
+        """A message went into the session: the answer to beat (the newest one before it, and the
+        last one begun) and the clocks restart."""
         return replace(
             self,
             last_message=message,
             sent_at=now,
             answer_at_send=last_answer,
+            begun_at_send=begun,
             resent=resend,
             seen_generating=False,
             generating_since=None,

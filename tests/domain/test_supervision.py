@@ -76,6 +76,42 @@ def test_having_seen_generating_there_is_no_resend() -> None:
     assert d.act is not Act.RESEND
 
 
+# S5.5a — an answer that began but is not on the page
+
+
+def test_an_answer_that_began_is_never_sent_again_S5_5a() -> None:
+    begun = obs(Look.IDLE, begun="k1#1")  # no `generating` look, no answer id
+    t, d = decide(working(), begun, T0 + L.send_grace + 1, L)
+    assert (d.act, t.seen_generating) == (Act.WAIT, True)
+
+
+def test_an_answer_missing_on_the_page_is_reloaded_once_then_counts_as_vanished_S5_5a() -> None:
+    begun = obs(Look.IDLE, answer_id="a1", begun="k1#2")
+    t = working(answer_at_send="a1", begun_at_send="k1#1")
+    t, d = decide(t, begun, T0 + 5, L)
+    assert d.act is Act.WAIT
+    t, d = decide(t, begun, T0 + 6 + L.send_grace, L)
+    assert (d.act, t.recoveries) == (Act.RELOAD, 0)
+    t, d = decide(t, begun, T0 + 20 + L.send_grace, L)
+    assert d.act is Act.WAIT  # the wait starts over after the reload
+    t, d = decide(t, begun, T0 + 21 + 2 * L.send_grace, L)
+    assert (d.act, t.recoveries) == (Act.NUDGE, 1)
+
+
+def test_a_new_but_blank_answer_is_not_complete_S5_5a() -> None:
+    t = working(answer_at_send="a1", idle_since=T0)
+    t, d = decide(t, obs(Look.IDLE, answer_id="a2", blank=True), T0 + L.quiet, L)
+    assert d.act is Act.WAIT
+    t, d = decide(t, obs(Look.IDLE, answer_id="a2", blank=True), T0 + L.send_grace + 1, L)
+    assert d.act is Act.RELOAD
+
+
+def test_an_answer_begun_before_the_message_does_not_hide_a_lost_message_S5_5a() -> None:
+    t = working(answer_at_send="a1", begun_at_send="k1#1")
+    _t, d = decide(t, obs(Look.IDLE, answer_id="a1", begun="k1#1"), T0 + L.send_grace + 1, L)
+    assert d.act is Act.RESEND
+
+
 # S5.6 — tab lost
 
 
