@@ -97,6 +97,7 @@ class Task:
     allowed_terms: tuple[str, ...] = ()
     local_tests: bool = False  # S7.4: run the pull request's tests on this machine
     patch: bool = False  # S3.8: the chat sends a patch; WebAiAgent pushes and opens the PR
+    resign: bool = False  # S3.9: rebuild the chat's unsigned commits once, signed
     test_command: str | None = None  # S7.4: else read from the repository's guides
 
     state: TaskState = TaskState.QUEUED
@@ -135,6 +136,7 @@ class Task:
     pending_answer: str | None = None
     findings: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    resigned: str = ""  # S3.9: what came of it; set once it was tried
     review_started_at: float | None = None
     explanation: str | None = None  # S3.3e: the chat's own account of a failure
     explain_asked_at: float | None = None
@@ -202,6 +204,7 @@ class Task:
                 "local_tests",
                 "test_command",
                 "patch",
+                "resign",
                 "history",
                 "pr",
             )

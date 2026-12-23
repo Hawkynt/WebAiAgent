@@ -83,6 +83,12 @@ def _task_options(p: argparse.ArgumentParser) -> None:
         help="the chat sends a patch; WebAiAgent signs, pushes and opens the pull request (S3.8)",
     )
     p.add_argument(
+        "--resign",
+        action="store_true",
+        help="rebuild the chat's unsigned commits once, signed as you, and force-push (with a "
+        "lease) its own unmerged branch before the review (S3.9)",
+    )
+    p.add_argument(
         "--provider",
         choices=("chatgpt", "gemini", "claude"),
         default="chatgpt",
@@ -252,6 +258,7 @@ def _options(args: argparse.Namespace, browser: str | None) -> WorkOptions:
         local_tests=args.local_tests or bool(args.test_command),
         test_command=args.test_command,
         patch=args.patch,
+        resign=args.resign,
         model=args.model,
         thinking=args.thinking,
         project=args.project,
@@ -316,6 +323,7 @@ def _supervise(
         schedule=Settings(args.state_dir).schedule,  # U5b
         local=LocalRunner(),  # S7.4
         patches=GitPatches(),  # S3.8
+        signer=GitPatches(),  # S3.9
         ledger=Ledger(args.state_dir),  # U11
     )
     server = None
@@ -559,6 +567,7 @@ def _ui(args: argparse.Namespace, store: FileStore, lock: Lock, root: Path | Non
                 schedule=Settings(root).schedule,  # U5b
                 local=LocalRunner(),  # S7.4
                 patches=GitPatches(),  # S3.8
+                signer=GitPatches(),  # S3.9
                 ledger=Ledger(root),  # U11
             )
             holder["s"] = sup

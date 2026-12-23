@@ -8,6 +8,7 @@ from typing import Protocol
 
 from .domain.issue import IssueNow, IssueSummary
 from .domain.localtest import TestRun
+from .domain.resign import Rebuild
 from .domain.review import PullRequestFacts
 from .domain.supervision import Observation
 from .domain.task import Task
@@ -207,6 +208,18 @@ class PatchDelivery(Protocol):
     """S3.8: apply a chat's patch, sign, push the branch and open the draft pull request."""
 
     def deliver(self, task: Task, patch: str, summary: str) -> Delivered: ...
+
+
+class ResignRefused(Exception):
+    """S3.9: the branch is not what was read, or cannot be rebuilt; nothing was pushed."""
+
+
+class BranchSigner(Protocol):
+    """S3.9: rebuild a branch's last commits, signed, and replace them on GitHub."""
+
+    def resign(self, key: str, repo: str, branch: str, plan: Rebuild) -> None:
+        """Raises ResignRefused or SigningFailed, with the branch as it was."""
+        ...
 
 
 class RunLedger(Protocol):

@@ -1,16 +1,19 @@
 """Patch delivery (SPEC S3.8): apply a chat's patch in a clone under ~/tmp, sign every commit as
-the owner, push the branch (never forced) and open the draft pull request."""
+the owner, push the branch (never forced) and open the draft pull request. And re-signing (S3.9):
+rebuild a chat's own commits, signed; only that replaces a branch, with a lease."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 from ..domain.patch import is_series, own_series, subject_of
+from ..domain.resign import Rebuild
 from ..domain.task import Task
-from ..ports import Delivered, PatchRejected, SigningFailed
+from ..ports import Delivered, PatchRejected, ResignRefused, SigningFailed
 from .localtests import remove_tree
 
 Gh = Callable[[list[str]], str]  # gh arguments -> its standard output
@@ -46,7 +49,7 @@ def _signing_failed(text: str) -> bool:
 
 
 class GitPatches:
-    """The `PatchDelivery` port on git and gh."""
+    """The `PatchDelivery` and `BranchSigner` ports on git and gh."""
 
     def __init__(
         self,
@@ -98,6 +101,51 @@ class GitPatches:
             self._git(where, "push", self.remote(task.head_repo), f"HEAD:refs/heads/{branch}")
             url = task.pr or self._open(task, where, at, branch)
             return Delivered(pr=url, branch=branch, head=new)
+        finally:
+            remove_tree(where)
+
+    def resign(self, key: str, repo: str, branch: str, plan: Rebuild) -> None:
+        """S3.9: the same trees under new commits: no file can change, nothing can conflict."""
+        where = self.root / f"{key}-resign"
+        remove_tree(where)
+        name, email = self.identity()
+        ref = f"refs/heads/{branch}"
+        try:
+            self._git(None, "clone", "--no-checkout", "--single-branch", "--branch", branch,
+                      self.remote(repo), str(where))  # fmt: skip
+            if self._git(where, "rev-parse", "HEAD").strip() != plan.head:
+                raise ResignRefused("the branch has moved")
+            parent = ""
+            before = ""
+            for sha, message in plan.commits:
+                parents = self._git(where, "log", "-1", "--format=%P", sha).split()
+                if len(parents) != 1:
+                    raise ResignRefused(f"{sha[:7]} is a merge commit or has no parent")
+                if before and parents[0] != before:
+                    raise ResignRefused("the branch's commits are not in one line")
+                before = sha
+                env = {
+                    "GIT_AUTHOR_NAME": name,
+                    "GIT_AUTHOR_EMAIL": email,
+                    "GIT_AUTHOR_DATE": self._git(where, "log", "-1", "--format=%aI", sha).strip(),
+                    "GIT_COMMITTER_NAME": name,
+                    "GIT_COMMITTER_EMAIL": email,
+                }
+                done = subprocess.run(
+                    ["git", "-C", str(where), "commit-tree", *(["-S"] if self.sign else []),
+                     "-p", parent or parents[0], "-F", "-", f"{sha}^{{tree}}"],
+                    input=message.encode(), capture_output=True, timeout=600,
+                    env={**os.environ, **env},
+                )  # fmt: skip
+                if done.returncode != 0:
+                    raise SigningFailed(_tail(done.stderr.decode(errors="replace"), 5))
+                parent = done.stdout.decode().strip()
+            pushed = self._try(where, "push", f"--force-with-lease={ref}:{plan.head}",
+                               self.remote(repo), f"{parent}:{ref}")  # fmt: skip
+            if pushed.returncode != 0:
+                if "stale info" in pushed.stderr:
+                    raise ResignRefused("the branch has moved")
+                raise ResignRefused(f"push refused: {_tail(pushed.stderr, 5)}")
         finally:
             remove_tree(where)
 

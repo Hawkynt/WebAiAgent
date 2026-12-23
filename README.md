@@ -182,6 +182,9 @@ guesswork on the prose, decides the next step. The full behaviour is specified i
 - [x] **F3 Patch delivery** — `--patch` (the basket's "the chat sends a patch"): a chat that can only
   read sends a `git format-patch` series; WebAiAgent applies it as you, signs, pushes the branch and
   opens the draft pull request. Fixes come as new commits on top, never force-pushed.
+- [x] **F3.1 Re-signing** — `--resign`: the connector's unsigned commits are rebuilt once, signed as
+  you and with house subjects, and pushed over the chat's own unmerged branch (with a lease). Opt-in:
+  it is the only thing that ever force-pushes.
 - [x] **F4 Claude provider** — `--provider claude`: claude.ai reads public repositories through its
   web access and sends a patch. No model choice, projects or chat cleanup yet.
 - [x] **F5 Gemini provider** — `--provider gemini`: the repository is imported into the chat with
