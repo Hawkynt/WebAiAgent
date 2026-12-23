@@ -170,6 +170,24 @@ def test_bridge_failures_become_looks(error: Exception, look: Look) -> None:
     assert ChatGpt(Script({("tabs", None): error})).observe(9, "s").look is look
 
 
+def test_a_chat_is_opened_prepared_and_prompted_without_coming_to_the_front_S6_1b() -> None:
+    script = page(
+        extra={
+            ("open", None): {"tab": 9},
+            ("type", SELECTORS["composer"]): {"ok": True, "value": "hello"},
+            ("text", SELECTORS["composer"]): {"value": "hello"},
+        }
+    )
+    chat = ChatGpt(script)
+    tab = chat.open(None, "s")
+    chat.attach_connector(tab, "s")
+    chat.send(tab, "hello", "s", clear=False)
+    chat.reopen("https://chatgpt.com/c/abc", "s")
+    opened = [(a["url"], a.get("background")) for n, a in script.calls if n == "open"]
+    assert opened == [("https://chatgpt.com/", True), ("https://chatgpt.com/c/abc", True)]
+    assert "activate" not in [n for n, _ in script.calls]
+
+
 def test_attaching_the_connector_clicks_the_menu_then_the_github_item() -> None:
     script = page(extra={("outline", SELECTORS["github_attached"]): NOT_FOUND})
     ChatGpt(script).attach_connector(9, "s")
