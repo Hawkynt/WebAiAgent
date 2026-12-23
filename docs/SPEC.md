@@ -370,10 +370,11 @@ The bridge's error texts `No tab with id`/`Invalid tab ID` mean
 `tab-missing`; `is not connected`, `timeout: is the port switched on?` and a refused connection mean
 `unreachable`.
 
-Tabs are opened with `background: true` (AiShellExtension after 1.1.0): behind the owner's current tab,
-without raising the browser window, so the browser is not pulled to the front with every task.
-An older extension ignores the argument and opens them in front.
-
+- **S6.1b Tabs open in the background.** **Given** a new chat or a chat opened again, **when** its tab
+  is opened, **then** it is opened with `background: true` (AiShellExtension after 1.1.0): behind the
+  owner's current tab, without raising the browser window, so the browser is not pulled to the front
+  with every task. An older extension ignores the argument and opens them in front. Text of a tab
+  the browser has not laid out comes without its line breaks; the report is read all the same (§4.3).
 - **S6.1a In front for a moment.** Gemini and claude.ai ignore input to a tab in the background
   (seen 2026-12-20: claude.ai drops typed text and opens no menu; Gemini opens no submenu). For
   them, and only while they type a message or use a menu, the session's tab is brought to the front

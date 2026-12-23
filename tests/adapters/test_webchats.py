@@ -49,6 +49,16 @@ def test_text_that_did_not_arrive_fails_and_still_gives_the_front_back_S6_1a() -
     assert [a.get("tab") for n, a in script.calls if n == "activate"] == [TAB, OWNER]
 
 
+@pytest.mark.parametrize("provider", [Claude, Gemini])
+def test_tabs_are_opened_in_the_background_S6_1b(provider: type[Claude] | type[Gemini]) -> None:
+    script = Script({("open", None): {"tab": TAB}})
+    chat = provider(script, sleep=no_sleep)
+    chat.open(None, "say")
+    chat.reopen("https://claude.ai/chat/a-1", "say")
+    assert [a.get("background") for n, a in script.calls if n == "open"] == [True, True]
+    assert all(n != "activate" for n, _ in script.calls)
+
+
 def test_observing_never_comes_to_the_front_S6_1a() -> None:
     chat, script = claude({})
     chat.observe(TAB, "say")
