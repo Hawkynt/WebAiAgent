@@ -119,6 +119,36 @@ def test_an_idle_session_reports_its_newest_answer_and_url() -> None:
     assert o.url == "https://chatgpt.com/c/abc"
 
 
+def test_an_answer_that_began_without_its_text_is_told_apart_from_none_S5_5a() -> None:
+    # PNGCrushCS #1499, 2026-12-13: the turn ended with a bare mark, no final response in it.
+    sent = page(turn=TURN_PENDING, final=None, text="You said:\nWork on it.")
+    o = ChatGpt(sent).observe(9, "s")
+    assert (o.look, o.answer_id, o.begun, o.blank) == (Look.IDLE, "", "", False)
+    began = page(turn=TURN_PENDING, final=None, text="You said:\nWork on it.\nChatGPT said:\n")
+    o = ChatGpt(began).observe(9, "s")
+    assert (o.look, o.answer_id, o.begun, o.blank) == (Look.IDLE, "", "ccc#1", True)
+
+
+def test_a_second_answer_in_the_same_turn_is_another_begun_answer_S5_5a() -> None:
+    first = "You said:\nGo.\nChatGPT said:\nStatus: working\n"
+    before = ChatGpt(page(text=first)).observe(9, "s")
+    again = first + "You said:\nGo on.\n"
+    assert ChatGpt(page(text=again)).observe(9, "s").begun == before.begun  # only our message
+    after = ChatGpt(page(text=again + "ChatGPT said:\n")).observe(9, "s")
+    assert after.answer_id == before.answer_id  # the newest final response is still the old one
+    assert after.begun != before.begun
+    assert after.blank
+
+
+def test_every_look_at_a_turn_names_the_answer_begun_S5_5a() -> None:
+    # A follow-up can be sent after any of them: what had begun before must not count as its answer.
+    text = "You said:\nGo.\nChatGPT said:\nSomething went wrong"
+    failed = ChatGpt(page(turn=TURN_PENDING, final=None, text=text)).observe(9, "s")
+    assert (failed.look, failed.begun) == (Look.ERROR, "ccc#1")
+    running = ChatGpt(page(turn=TURN_PENDING, final=None, text=text, stop=True)).observe(9, "s")
+    assert (running.look, running.begun) == (Look.GENERATING, "ccc#1")
+
+
 def test_a_stop_control_means_generating() -> None:
     assert ChatGpt(page(stop=True)).observe(9, "s").look is Look.GENERATING
 

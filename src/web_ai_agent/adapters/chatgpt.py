@@ -124,6 +124,15 @@ def answer_id(final: dict[str, Any] | None, turn: dict[str, Any] | None) -> str:
     return key or _attrs(turn).get("data-turn-key") or "answer"
 
 
+def begun_answer(turn: dict[str, Any] | None, text: str) -> str:
+    """S5.5a: the last turn's key and how many answers it has begun; '' without one."""
+    count = text.count(_REPLY_MARK)
+    if not count:
+        return ""
+    key = next((_attrs(k).get("data-turn-key") for k in (turn or {}).get("kids", ())), None)
+    return f"{key or ''}#{count}"
+
+
 def _path(root: str, steps: list[int]) -> str:
     return root + "".join(f" > :nth-child({i})" for i in steps)
 
@@ -414,21 +423,32 @@ class ChatGpt:
             return Observation(Look.LOADING, url=url, detail="conversation not rendered yet")
         final = self._latest_final(tab, say) if turn is not None else None
         aid = answer_id(final, turn)
+        shown = self._text(tab, SELECTORS["last_turn"], say) if turn is not None else ""
+        begun = begun_answer(turn, shown)  # S5.5a
         if self._outline(tab, "stop", say, depth=1) is not None:
-            return Observation(Look.GENERATING, answer_id=aid, url=url)
-        if turn is not None and _FULL_TEXT.search(
-            self._text(tab, SELECTORS["last_turn"], say)[-400:]
-        ):
+            return Observation(Look.GENERATING, answer_id=aid, url=url, begun=begun)
+        if _FULL_TEXT.search(shown[-400:]):
             return Observation(Look.FULL, answer_id=aid, url=url)
-        answer = self._reply(tab, say) if aid else ""
+        answer = self._reply(tab, shown, say) if aid else ""
         if not aid and turn is not None:
             can_retry = self._outline(tab, "turn_retry", say, depth=1) is not None
-            tail = self._text(tab, SELECTORS["last_turn"], say)[-600:]
+            tail = shown[-600:]
             if _LIMIT_TEXT.search(tail):
-                return Observation(Look.RATE_LIMITED, url=url, detail=tail.strip()[-200:])
+                return Observation(
+                    Look.RATE_LIMITED, url=url, detail=tail.strip()[-200:], begun=begun
+                )
             if can_retry or _ERROR_TEXT.search(tail):
-                return Observation(Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:])
-        return Observation(Look.IDLE, answer_id=aid, last_answer=answer, url=url)
+                return Observation(
+                    Look.ERROR, url=url, can_retry=can_retry, detail=tail[-200:], begun=begun
+                )
+        return Observation(
+            Look.IDLE,
+            answer_id=aid,
+            last_answer=answer,
+            url=url,
+            begun=begun,
+            blank=shown.rstrip().endswith(_REPLY_MARK),
+        )
 
     def _next(self, m: re.Match[str]) -> float:
         """The next time on the local clock the limit names, plus a minute to spare (S5.10)."""
@@ -479,11 +499,10 @@ class ChatGpt:
                 return dict(r["value"])
         return None
 
-    def _reply(self, tab: int, say: str) -> str:
+    def _reply(self, tab: int, turn: str, say: str) -> str:
         """The whole reply of the last turn: after the turn's last "ChatGPT said:", which leaves
         out our own message and its example report. An answer with tool calls has several
         [data-final-response] parts, the first maybe a preamble (chatgpt.com 2026-12-13)."""
-        turn = self._text(tab, SELECTORS["last_turn"], say)
         if _REPLY_MARK in turn:
             return turn.rsplit(_REPLY_MARK, 1)[1].strip()
         return self._text(tab, SELECTORS["last_answer"], say)

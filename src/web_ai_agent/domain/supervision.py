@@ -37,6 +37,8 @@ class Observation:
     detail: str = ""
     can_retry: bool = False
     limit_until: float | None = None
+    begun: str = ""  # S5.5a: which answer has begun, also while its text is not on the page
+    blank: bool = False  # S5.5a: the newest answer shows no text yet
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,8 @@ def _loading(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Ta
 
 
 def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task, Decision]:
-    if o.answer_id and o.answer_id != task.answer_at_send:  # S5.4
+    new = bool(o.answer_id) and o.answer_id != task.answer_at_send
+    if new and not o.blank:  # S5.4
         if task.idle_since is None:
             return replace(task, idle_since=now, generating_since=None), Decision(Act.WAIT, "quiet")
         if now - task.idle_since >= limits.quiet:
@@ -201,6 +204,9 @@ def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task,
 
     idle_since = task.idle_since if task.idle_since is not None else now
     task = replace(task, idle_since=idle_since, generating_since=None)
+    begun = new or bool(o.begun and o.begun != task.begun_at_send)
+    if begun:  # S5.5a: the message was received, whether `generating` was seen or not
+        task = replace(task, seen_generating=True)
     grace = limits.send_grace * 2**task.recoveries  # S5.5: each used recovery doubles it
     if not task.seen_generating:  # S5.5
         if now - (task.sent_at or now) <= grace:
@@ -210,6 +216,9 @@ def _idle(task: Task, o: Observation, now: float, limits: Limits) -> tuple[Task,
         return _recovery(task, o.can_retry, "the message was not answered twice", limits)
     if now - idle_since <= grace:
         return task, Decision(Act.WAIT, "answer ended without a new message")
+    if begun and task.reloaded_at is None:  # S5.5a
+        task = replace(task, reloaded_at=now, idle_since=None)
+        return task, Decision(Act.RELOAD, "the answer is not on the page")
     return _recovery(task, o.can_retry, "the answer vanished", limits)
 
 

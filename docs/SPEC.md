@@ -262,6 +262,9 @@ Each tick a working task reads its tab and classifies it as one of:
 
 An observation also carries the **id of the newest answer** (its first message id; the provider
 renders old turns lazily, so answers are not counted), the text of that answer and the tab's URL.
+It also says which answer has **begun** (ChatGPT: the last turn's key and how many `ChatGPT said:` it
+holds; empty without one) and whether the newest answer is still **blank** (the last turn ends with
+`ChatGPT said:` and nothing after it).
 
 ### 5.3 Rules
 
@@ -274,6 +277,13 @@ renders old turns lazily, so answers are not counted), the text of that answer a
   recovery a task has already used doubles that wait (90 s, 3, 6, 12, 24 min), so `maxRecoveries`
   spans about 45 minutes: on 2026-12-14 ChatGPT left five PB-Compiler chats unanswered for ~25 min
   (generating, then dropping the turn); with a fixed wait all five failed within 15 min.
+- **S5.5a Answer not on the page.** **Given** an `idle` look whose begun answer is another than when
+  the message was sent, or whose new answer is blank, **then** the message was received: it is never
+  sent again, even when no `generating` was seen. A blank answer is not complete (S5.4). **When** the
+  answer is still not on the page after the wait of S5.5, **then** the tab is reloaded once, which
+  counts as no recovery; only after another such wait is it "the answer vanished". Seen on PNGCrushCS
+  #1499 (2026-12-13), twice: ChatGPT had opened its pull request, its last turn ended with an empty
+  `ChatGPT said:`, and the message was sent again until the task failed.
 - **S5.6 Tab lost.** **Given** `tab-missing`, or a command that finds the task's tab gone in any
   state (reviewing, sending a follow-up, answering, cleaning up), **then** the session URL is opened
   in a new tab and the task goes on; without a session URL (the prompt was never accepted) the task returns to `opening`. A

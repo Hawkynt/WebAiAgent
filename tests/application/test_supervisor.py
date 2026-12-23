@@ -19,7 +19,7 @@ from web_ai_agent.application.supervisor import Supervisor
 from web_ai_agent.domain.issue import IssueNow
 from web_ai_agent.domain.prompt import WORDINGS, nudge_message
 from web_ai_agent.domain.review import Check
-from web_ai_agent.domain.supervision import Limits
+from web_ai_agent.domain.supervision import Limits, Look, Observation
 from web_ai_agent.domain.task import Task, TaskState
 
 
@@ -128,6 +128,46 @@ def test_a_tab_lost_during_the_review_gets_the_findings_in_the_reopened_chat_S5_
     t = store.load("t000012")
     assert t.state is TaskState.DONE, t.history
     assert "lint" in chat.sessions[t.session_url or ""].sent[1]
+
+
+class UnrenderedChat(FakeChat):
+    """PNGCrushCS #1499: never seen generating; the answer began, its text shows on a reload."""
+
+    def __init__(self) -> None:
+        super().__init__(always_pr, generating_ticks=0)
+        self.shown: set[int] = set()
+
+    def send(self, tab: int, text: str, say: str, *, clear: bool = True) -> None:
+        super().send(tab, text, say, clear=clear)
+        self.shown.discard(tab)
+
+    def observe(self, tab: int, say: str) -> Observation:
+        o = super().observe(tab, say)
+        s = self.tabs[tab]
+        if tab in self.shown or not s.answers:
+            return replace(o, begun=f"k#{len(s.answers)}")
+        before = s.answers[-2][0] if len(s.answers) > 1 else ""
+        return Observation(
+            Look.IDLE, answer_id=before, url=s.url, begun=f"k#{len(s.answers)}", blank=True
+        )
+
+    def reload(self, tab: int, say: str) -> None:
+        self.events.append(f"reload {tab}")
+        self.shown.add(tab)
+
+
+def test_answers_not_on_the_page_are_found_by_a_reload_without_sending_again_S5_5a() -> None:
+    url = "https://github.com/octo/widgets/pull/7"
+    gh = FakeGitHub()
+    gh.prs[url] = [good_pr(url, checks=(Check("lint", "fail"),)), good_pr(url)]
+    chat = UnrenderedChat()
+    sup, store, _ = make(chat, gh, 3, task())
+    sup.run()
+    t = store.load("t000012")
+    assert t.state is TaskState.DONE, t.history
+    assert len(chat.sessions[t.session_url or ""].sent) == 2  # the work prompt and one review
+    assert sum(e.startswith("reload") for e in chat.events) == 2
+    assert t.recoveries == 0
 
 
 def test_at_most_parallel_tasks_run_and_the_rest_wait_in_order() -> None:
