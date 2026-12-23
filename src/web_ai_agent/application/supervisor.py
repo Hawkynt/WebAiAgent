@@ -15,6 +15,7 @@ from ..domain.patch import extract_patch
 from ..domain.prompt import (
     answer_message,
     explain_message,
+    new_head_note,
     nudge_message,
     patch_failed_message,
     patch_missing_message,
@@ -22,13 +23,15 @@ from ..domain.prompt import (
     review_message,
     work_prompt,
 )
-from ..domain.review import check_counts, review
+from ..domain.resign import Rebuild, plan
+from ..domain.review import PullRequestFacts, check_counts, review
 from ..domain.schedule import Schedule
 from ..domain.supervision import Act, Decision, Limits, Look, Observation, after_answer, decide
 from ..domain.task import Task, TaskState
 from ..domain.transcript import Entry, Role
 from ..domain.usage import run_of
 from ..ports import (
+    BranchSigner,
     BridgeUnreachable,
     Chat,
     Clock,
@@ -48,6 +51,7 @@ from ..ports import (
 )
 
 TICK_SECONDS = 8.0
+RESIGNED = "re-signed "  # S3.9: how a successful outcome begins
 
 
 class _NoTranscripts:
@@ -78,7 +82,9 @@ class Supervisor:
         local: LocalTests | None = None,
         patches: PatchDelivery | None = None,
         ledger: RunLedger | None = None,
+        signer: BranchSigner | None = None,
     ) -> None:
+        self.signer = signer  # S3.9: only tasks that ask for it use it
         self.ledger = ledger  # U11
         self.patches = patches  # S3.8: only tasks in patch mode use it
         self.local = local  # S7.4: only tasks that ask for local tests use it
@@ -561,13 +567,36 @@ class Supervisor:
                 paused = t.moved(TaskState.PAUSED, reason, now)
                 self._save(replace(paused, paused_from=t.state, paused_until=until))
 
+    def _resign(self, t: Task, facts: PullRequestFacts) -> Task:
+        """S3.9: the outcome is kept on the task, so it is tried only once."""
+        found = plan(facts, t)
+        if found is None:
+            return t
+        if not isinstance(found, Rebuild):
+            return replace(t, resigned=f"not re-signed: {found.why}")
+        if self.signer is None:
+            return replace(t, resigned="not re-signed: not available here")
+        try:
+            self.signer.resign(t.id, facts.head_repo, facts.head_branch, found)
+        except Exception as e:  # the pull request is reviewed as it is
+            return replace(t, resigned=f"not re-signed: {e}")
+        n = len(found.commits)
+        return replace(t, resigned=f"{RESIGNED}{n} commit{'' if n == 1 else 's'}")
+
     def _review(self, t: Task, now: float) -> Task:
         pr = t.pr
         assert pr
         facts = self.github.pull_request(pr)
         if facts.state == "MERGED":
             return t.moved(TaskState.DONE, "merged", now)
+        if t.resign and not t.resigned and facts.state == "OPEN":
+            t = self._resign(t, facts)
+            if t.resigned.startswith(RESIGNED):  # its checks start over: look again later
+                poll = now + self.limits.review_poll
+                return replace(t, backoff_until=poll, review_started_at=now)
         result = review(facts, t)
+        if t.resigned:
+            result = replace(result, notes=(*result.notes, t.resigned))
         if t.local_tests and self.local is not None and facts.commits and not result.blocking:
             sha = facts.commits[-1].sha  # S7.4: the head commit, tested once
             run = self.local.result(t.id, sha)
@@ -598,6 +627,8 @@ class Supervisor:
                 )
             else:
                 message = review_message(result.blocking, pr, self.vary())
+                if t.resigned.startswith(RESIGNED) and facts.commits:
+                    message = f"{new_head_note(facts.commits[-1].sha)}\n\n{message}"
             return self._send_follow_up(t, message, now, "review findings")
         if result.pending:
             if now - (t.review_started_at or now) > self.limits.review_max:

@@ -255,6 +255,14 @@ def patch_review_message(findings: Iterable[str], branch: str, head: str, pick: 
     )
 
 
+def new_head_note(sha: str) -> str:
+    """S3.9: told with the findings, or the chat would go on from a commit that is gone."""
+    return (
+        f"I replaced your commits on the branch by signed ones with the same content; its head is "
+        f"now {sha}, so please add your fixes on top of that."
+    )
+
+
 def patch_failed_message(error: str, base: str, at: str) -> str:
     """S3.8: a patch that did not apply."""
     return (

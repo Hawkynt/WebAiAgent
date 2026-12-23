@@ -42,6 +42,7 @@ class WorkOptions:
     local_tests: bool = False  # S7.4
     test_command: str | None = None
     patch: bool = False  # S3.8
+    resign: bool = False  # S3.9
     model: str | None = None
     thinking: str | None = None
     project: str | None = None
@@ -112,6 +113,7 @@ class TaskFactory:
             local_tests=options.local_tests,
             test_command=options.test_command,
             patch=options.patch or provider != "chatgpt",  # S3.3g
+            resign=options.resign,
             model=options.model,
             thinking=options.thinking,
             project=options.project,

@@ -238,3 +238,12 @@ def test_given_version_flag_when_main_runs_then_package_version_is_printed(
         main(["--version"])
     assert exited.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_resign_is_opt_in_and_reaches_the_task_S3_9() -> None:
+    def made(*more: str) -> Task:
+        args = parse_args(["run", "o/r#1", *more])
+        return _tasks_for_run(FakeGitHub(), args, None)[0]
+
+    assert not made().resign
+    assert made("--resign").resign

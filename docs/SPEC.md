@@ -127,6 +127,20 @@ owner has that browser's port switched on.
   tried on (a review round). Review findings in patch mode ask for **new commits on top of the
   branch's head commit**, never a rewritten series, so nothing is force-pushed. Signing that fails
   fails the task ("signing failed: …"); nothing unsigned is pushed.
+- **S3.9 Re-sign.** ChatGPT's connector pushes unsigned commits with prose bodies. Off by default;
+  `--resign` is the owner's word that the chat's own unmerged branch may be rewritten once. **Given**
+  such a task **when** its reported pull request is reviewed and holds unsigned commits, **then**,
+  before the review, WebAiAgent rebuilds them from the first unsigned one on: the same files and
+  author date, the owner as author and committer, signed (`-S`), the subject with a house prefix
+  (`* ` when it has none), and of the body only the prefixed lines and the issue links
+  (`--commit-style any` keeps the messages). It pushes them over the branch with
+  `--force-with-lease` on the head commit it read, and reviews the pull request again a minute later.
+  It does this at most once a task; commits the chat adds afterwards stay as they are.
+
+  The branch is left alone, with the note `not re-signed: <why>`, when it is not the task's own
+  feature branch (the base branch, `main`, `master`, another repository), when a signed commit follows
+  an unsigned one, when it holds a merge commit, when it has moved meanwhile, or when signing fails.
+  Nothing else in WebAiAgent ever force-pushes.
 - **S3.6** Tasks are kept as one JSON file each under `$XDG_STATE_HOME/webaiagent/tasks/`
   (`~/.local/state/webaiagent/tasks/`), written atomically after every change of state. A task survives
   the process: `webaiagent resume` picks up every task not `done` or `failed`.
@@ -589,7 +603,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 | at least one changed file is a test (path or name contains `test` or `spec`) | blocking |
 | checks: any failed | blocking, naming the checks |
 | checks: any pending | wait (polled each minute, at most 2 h, then a note) |
-| commits not signed | note |
+| commits not signed (after S3.9, when asked for) | note |
 | with local tests (S7.4): the tests of the head commit fail | blocking, with the output's tail |
 
 - **S7.1** No blocking finding: the task is `done`. With `--ready` the draft is marked ready for review.
@@ -624,7 +638,7 @@ The review reads the pull request through `gh` and yields findings, each **block
 
 | Command | Behaviour |
 | --- | --- |
-| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]… [--patch]` | create the tasks and supervise until all are settled |
+| `webaiagent run <owner/repo#n>… [--text T --repo R] [--parallel N] [--browser B] [--fork] [--ready] [--base B] [--chat-url U] [--file-issue] [--model M] [--thinking T] [--project P] [--cleanup keep|archive|delete] [--allow-term TERM]… [--patch] [--resign]` | create the tasks and supervise until all are settled |
 | `webaiagent issues <owner/repo> [--label L] [--limit N] [run options]` | create a task for each open issue (oldest first) that has no open pull request referencing it, then supervise |
 | `webaiagent watch <owner/repo>… --label L [--interval S] [run options]` | keep watching the label and supervise what it brings (S3.7) |
 | `webaiagent stats [--days N] [--json]` | each model's runs, success rate, minutes, reviews and nudges from the ledger (U12) |
