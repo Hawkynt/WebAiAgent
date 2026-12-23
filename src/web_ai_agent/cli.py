@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +25,12 @@ from .adapters.localtests import LocalRunner
 from .adapters.patches import GitPatches
 from .adapters.store import FileStore, Ledger, Lock, Settings, TranscriptStore
 from .application import control
-from .application.supervisor import Supervisor
+from .application.supervisor import TICK_SECONDS, Supervisor
 from .application.tasks import TaskFactory, WorkOptions
 from .application.watcher import Watcher, watch_loop, watches_from
 from .domain.task import Task, TaskState, parse_issue, parse_repo
 from .domain.usage import model_stats
-from .ports import Chat, GitHub
+from .ports import Chat, GitHub, GitHubError
 
 EXIT_OK, EXIT_UNSETTLED, EXIT_USAGE = 0, 1, 2
 
@@ -164,6 +166,11 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--title", help="title of the text issue (default: its first line)")
     run.add_argument(
         "--file-issue", action="store_true", help="file the text issue on GitHub first"
+    )
+    run.add_argument(
+        "--json",
+        action="store_true",
+        help="for another program: no page, progress on stderr, JSON result on stdout (S8.2)",
     )
     _task_options(run)
     _page_options(run)
@@ -309,6 +316,7 @@ def _supervise(
     ids: set[str],
     watch: bool = False,
     watching: dict[str, tuple[str, WorkOptions]] | None = None,
+    until: set[str] | None = None,
 ) -> int:
     if not lock.acquire():
         print(f"a supervisor is already running (pid {lock.holder()}); it takes the tasks over")
@@ -350,7 +358,7 @@ def _supervise(
             daemon=True,
         ).start()
     try:
-        sup.run(watch=watch)
+        sup.run(watch=watch, until=until)
     except KeyboardInterrupt:
         print("stopped; `webaiagent resume` goes on")
         return EXIT_UNSETTLED
@@ -360,9 +368,39 @@ def _supervise(
         if server is not None:
             server.shutdown()
             server.server_close()
-    mine = [store.load(i) for i in ids]
+    mine = [t for t in store.all() if t.id in ids]
     _print(mine)
     return EXIT_OK if all(t.state is TaskState.DONE for t in mine) else EXIT_UNSETTLED
+
+
+def _run_json(args: argparse.Namespace, store: FileStore, lock: Lock) -> int:
+    """S8.2: `run` for another program; everything but the result goes to stderr."""
+    args.no_ui = True
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            tasks = _tasks_for_run(GhCli(), args, _browser(args))
+        except (SystemExit, ValueError, OSError, GitHubError) as e:
+            print(e)
+            return EXIT_USAGE
+        for t in tasks:
+            store.save(t)
+            print(f"{t.id}  queued  {t.label}  ({t.delivery.value})")
+
+        def now() -> list[Task]:
+            known = {t.id: t for t in store.all()}
+            gone = {"state": TaskState.FAILED, "reason": "removed"}
+            return [known.get(t.id) or replace(t, **gone) for t in tasks]  # type: ignore[arg-type]
+
+        clock, ids = RealClock(), {t.id for t in tasks}
+        with contextlib.suppress(KeyboardInterrupt):
+            while any(Supervisor.alive(t) for t in now()):
+                if lock.acquire():
+                    _supervise(store, lock, args, ids, until=ids)
+                    break
+                clock.sleep(TICK_SECONDS)  # S5.3a: the running supervisor works them
+        result = now()
+    print(json.dumps([_status_record(t) for t in result]))
+    return EXIT_OK if all(t.state is TaskState.DONE for t in result) else EXIT_UNSETTLED
 
 
 def _print_stats(rows: list[dict[str, Any]]) -> None:
@@ -705,6 +743,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             for task_id in ids:
                 control.resume(store, task_id, time.time())
             return _supervise(store, lock, args, ids, watch=args.watch)
+        case "run" if args.json:
+            return _run_json(args, store, lock)
         case "run" | "issues":
             gh = GhCli()
             browser = _browser(args)
