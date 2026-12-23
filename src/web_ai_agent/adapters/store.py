@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,41 @@ class TranscriptStore:
         return self._path(task_id).exists()
 
 
+def _windows_alive(pid: int) -> bool:
+    """A process that can be waited for and has not ended (Win32 OpenProcess documentation)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    synchronize, wait_timeout, access_denied = 0x00100000, 0x102, 5
+    handle = kernel.OpenProcess(synchronize, False, pid)
+    if not handle:
+        return ctypes.get_last_error() == access_denied  # there, but somebody else's
+    try:
+        return bool(kernel.WaitForSingleObject(handle, 0) == wait_timeout)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _alive(pid: int) -> bool:
+    if sys.platform == "win32":  # signal 0 is CTRL_C_EVENT there: os.kill would send a Ctrl+C
+        return _windows_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass  # there, but somebody else's
+    return True
+
+
 class Lock:
     """One supervisor per state directory: a file holding the owner's pid."""
 
@@ -88,13 +124,7 @@ class Lock:
             pid = int(self.path.read_text())
         except (OSError, ValueError):
             return None
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return None
-        except OSError:
-            pass
-        return pid
+        return pid if _alive(pid) else None
 
     def acquire(self) -> bool:
         if self.holder() not in (None, os.getpid()):

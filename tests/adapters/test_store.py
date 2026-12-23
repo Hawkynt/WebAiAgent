@@ -1,10 +1,14 @@
 """SPEC §3.6, §9 U1 — tasks and the repository list on disk."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from web_ai_agent.adapters.store import FileStore, RepoList
+from web_ai_agent.adapters import store
+from web_ai_agent.adapters.store import FileStore, Lock, RepoList
 from web_ai_agent.domain.task import Task, TaskState
 
 
@@ -80,3 +84,32 @@ def test_the_ledger_appends_reads_and_is_filled_once_from_settled_tasks_U11(tmp_
     assert [x.task for x in Ledger(tmp_path).runs()] == ["t1", "t3"]
     (tmp_path / "history.jsonl").open("a").write("not json\n")
     assert len(Ledger(tmp_path).runs()) == 2  # a broken line is skipped
+
+
+def test_a_live_process_holds_the_lock_and_a_dead_one_does_not_S5_3a(tmp_path: Path) -> None:
+    lock = Lock(tmp_path)
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as other:
+        lock.path.write_text(str(other.pid))
+        assert lock.holder() == other.pid and not lock.acquire()
+        other.communicate(b"\n")
+    assert lock.holder() is None and lock.acquire()
+    assert lock.holder() == os.getpid()
+    lock.release()
+    assert not lock.path.exists()
+
+
+def test_asking_who_holds_the_lock_sends_no_signal_on_windows_S5_3a(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Signal 0 is CTRL_C_EVENT there: os.kill(pid, 0) interrupts the console instead of asking.
+    def kill(pid: int, sig: int) -> None:
+        raise AssertionError("a Ctrl+C was sent")
+
+    monkeypatch.setattr(store.os, "kill", kill)
+    monkeypatch.setattr(store.sys, "platform", "win32")
+    monkeypatch.setattr(store, "_windows_alive", lambda pid: pid == 42, raising=False)
+    lock = Lock(tmp_path)
+    lock.path.write_text("42")
+    assert lock.holder() == 42
+    lock.path.write_text("43")
+    assert lock.holder() is None

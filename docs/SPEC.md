@@ -239,7 +239,8 @@ one of the words below, and its value is everything after that word, up to the e
   the current step; the tasks stay resumable.
 - **S5.3a** One supervisor runs per state directory (a lock file holding its pid). It works **every**
   unsettled task in the directory, so a second `run` while one is running only queues its tasks and
-  the running supervisor takes them over.
+  the running supervisor takes them over. The lock of a process that has ended does not count; asking
+  whether it lives sends it nothing (on Windows signal 0 is a Ctrl+C).
 - **S5.3b** An error in a step that is not one of §5.2 (a `gh` failure, a selector that missed) is a
   recovery: the step is tried again after 10 s, doubling; after `maxRecoveries` the task fails with
   the error.
